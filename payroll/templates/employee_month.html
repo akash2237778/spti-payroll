@@ -18,12 +18,14 @@
 </div>
 <div class="emp-actions noprint">
   <a class="btn small" href="#shift-panel" onclick="document.getElementById('shift-panel').open = true">⇄ Change shift</a>
+  <a class="btn small" href="#wo-panel" onclick="document.getElementById('wo-panel').open = true">📅 Change weekly off</a>
   <a class="btn light small" href="{{ url_for('attendance_report', month=month, eid=emp.id) }}" target="_blank">🖨 Print statement</a>
   {% if can_pay %}<a class="btn light small" href="{{ url_for('export_formula_xlsx', month=month, eid=emp.id) }}">Excel with formulas</a>{% endif %}
   <a class="btn light small" href="{{ url_for('attendance_pdf_view', month=month, eid=emp.id) }}">Attendance PDF</a>
 </div>
 {% set panel_month = month %}{% set panel_from = none %}{% set panel_to = none %}{% set panel_open = false %}
 {% include "_shift_panel.html" %}
+{% include "_wo_panel.html" %}
 {% set ed = s.get('edited', {}) %}
 <div class="stats emp-stats">
   <div class="stat ok"><span>Present</span><b>{{ s.get('cnt_P',0)|days }}</b></div>
@@ -101,7 +103,7 @@
       {% else %}{% for t in d.punches %}{{ t.strftime('%H:%M') }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}
       {% if d.get('gate_personal_min') %}<br><span style="color:var(--bad)">gate pass −{{ fmt_min(d.gate_personal_min) }}</span>{% endif %}
       {% if d.get('gate_official_min') %}<br><span style="color:var(--ok)">official +{{ fmt_min(d.gate_official_min) }}</span>{% endif %}</td>
-    <td class="small">{{ d.holiday or '' }} {{ d.leave_type or '' }} {% for f in d.flags %}<span class="badge warn">{{ f }}</span> {% endfor %}</td>
+    <td class="small">{% if d.roster and d.roster.off is not none %}<span class="badge" title="Set on the Roster or with ✎">{{ 'weekly off (set)' if d.roster.off else 'working day (set)' }}</span> {% endif %}{{ d.holiday or '' }} {{ d.leave_type or '' }} {% for f in d.flags %}<span class="badge warn">{{ f }}</span> {% endfor %}</td>
     <td style="white-space:nowrap" class="noprint">
       {% if not locked and can_edit %}
         {% if d.suggest %}{% set orphan = (d.sessions|selectattr('orphan')|first) %}
@@ -162,6 +164,15 @@
         {% for k in OVERRIDE_STATUSES %}<option value="{{ k }}" {{ 'selected' if k == cur_ov }}>{{ k }} - {{ STATUS_LABELS[k] }}</option>{% endfor %}</select></div>
       <div class="grow"><label>Reason</label><input name="reason" style="width:100%" placeholder="forgot to punch"></div>
       <button>Save</button>
+    </form>
+    {% set ro_off = d.roster.off if d.roster else none %}
+    <form method="post" action="{{ url_for('day_type', eid=emp.id) }}" class="row day-type" style="align-items:center">{{ csrf_field() }}
+      <input type="hidden" name="date" value="{{ d.date.isoformat() }}"><input type="hidden" name="back" value="{{ request.full_path }}#d{{ d.date.day }}">
+      <b class="small">Day type:</b>
+      <button class="light small" name="value" value="off" {{ 'disabled' if ro_off == 1 }}>Make weekly off{{ ' ✓' if ro_off == 1 }}</button>
+      <button class="light small" name="value" value="work" {{ 'disabled' if ro_off == 0 }}>Make working day{{ ' ✓' if ro_off == 0 }}</button>
+      {% if ro_off is not none %}<button class="light small" name="value" value="default">As planned</button>{% endif %}
+      <span class="small muted">For a one-day swap, e.g. weekly off moved from Sunday to Monday: make Sunday a working day and Monday a weekly off.</span>
     </form>
     <div class="small muted">Change In/Out to correct the shift (saved as confirmed punches; later days re-pair). Change Status only to force P / HD / A / leave etc.</div>
   </td></tr>

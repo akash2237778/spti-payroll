@@ -108,6 +108,13 @@ CREATE TABLE IF NOT EXISTS employee_group_members (
     employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
     PRIMARY KEY (group_id, employee_id));
 
+CREATE TABLE IF NOT EXISTS weekly_off_changes (   -- weekly off days from a date (instead of the profile's), newest wins
+    id INTEGER PRIMARY KEY, employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+    from_date TEXT NOT NULL, to_date TEXT,      -- to_date NULL = onwards
+    weekly_off TEXT NOT NULL DEFAULT '',        -- python weekday numbers, Mon=0 .. Sun=6; '' = no weekly off
+    reason TEXT DEFAULT '', created_by TEXT, created_at TEXT);
+CREATE INDEX IF NOT EXISTS ix_wo_changes ON weekly_off_changes(employee_id, from_date);
+
 CREATE TABLE IF NOT EXISTS roster (         -- planned day-by-day: shift and / or weekly off (wins over shift changes)
     id INTEGER PRIMARY KEY, employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
     work_date TEXT NOT NULL,

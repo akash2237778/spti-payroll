@@ -514,8 +514,16 @@ def load_context(conn, start, end):
             ot_grace_m[r["employee_id"]][r["month"]] = int(r["minutes"])
     except Exception:   # older database without the table
         pass
+    wo_changes = defaultdict(list)
+    try:
+        for r in conn.execute("SELECT * FROM weekly_off_changes WHERE from_date <= ? AND (to_date IS NULL OR to_date = '' OR to_date >= ?)",
+                              ((end + dt.timedelta(days=STREAM_MARGIN_DAYS + 1)).isoformat(),
+                               (start - dt.timedelta(days=STREAM_MARGIN_DAYS + 1)).isoformat())):
+            wo_changes[r["employee_id"]].append(dict(r))
+    except Exception:   # older database without the table
+        pass
     return {"shifts": shifts, "holidays": holidays, "leaves": leaves, "overrides": overrides, "assignments": assignments,
-            "penalties": penalties, "gates": gates, "roster": roster, "ot_grace": ot_grace_m}
+            "penalties": penalties, "gates": gates, "roster": roster, "ot_grace": ot_grace_m, "wo_changes": wo_changes}
 
 
 def suggest_penalty(late_min, settings):
@@ -641,6 +649,22 @@ def with_work_hours(shifts, emp):
     return {k: dict(v, std_min=int(wm)) for k, v in shifts.items()}
 
 
+def parse_offs(text):
+    return {int(x) for x in (text or "").split(",") if x.strip() != ""}
+
+
+def make_offs_on(changes, profile_offs):
+    """Weekly-off weekdays on a date: the newest weekly-off change covering it, else the employee profile's."""
+    rows = sorted(changes or [], key=lambda a: a["id"], reverse=True)
+    base = parse_offs(profile_offs) if isinstance(profile_offs, str) or profile_offs is None else set(profile_offs)
+
+    def offs_on(d):
+        ds = d.isoformat()
+        hit = next((a for a in rows if a["from_date"] <= ds and (not a["to_date"] or ds <= a["to_date"])), None)
+        return parse_offs(hit["weekly_off"]) if hit else base
+    return offs_on
+
+
 def is_weekly_off(d, offs, roster_row=None):
     """Roster decides when it says so (1 = off, 0 = working day); otherwise the employee's weekly-off weekdays."""
     if roster_row is not None and roster_row.get("off") is not None:
@@ -658,8 +682,8 @@ def employee_days(conn, employees, start, end, settings, today=None, machine_onl
     outer_start, outer_end = start - dt.timedelta(days=NEIGHBOUR_DAYS), end + dt.timedelta(days=NEIGHBOUR_DAYS)
     ctx = load_context(conn, outer_start, outer_end)
     if machine_only:
-        for k in ("leaves", "overrides", "assignments", "penalties", "roster"):
-            ctx[k] = defaultdict(dict) if k != "assignments" else defaultdict(list)
+        for k in ("leaves", "overrides", "assignments", "penalties", "roster", "wo_changes"):
+            ctx[k] = defaultdict(list) if k in ("assignments", "wo_changes") else defaultdict(dict)
         ctx["gates"] = defaultdict(lambda: defaultdict(list))
     default_id = next(iter(ctx["shifts"]))
     streams = load_streams(conn, [e["device_user_id"] for e in employees], outer_start, outer_end,
@@ -679,7 +703,7 @@ def employee_days(conn, employees, start, end, settings, today=None, machine_onl
         all_ts = [p["ts"] for p in stream]
         for s in sessions:
             by_day[work_date_of(s["start"], shift_on(s["start"].date()))].append(s)
-        offs = {int(x) for x in (e["weekly_off"] or "").split(",") if x.strip() != ""}
+        offs_on = make_offs_on(ctx["wo_changes"].get(e["id"], []), e["weekly_off"])
         days, used = [], defaultdict(int)
         d = outer_start
         while d <= outer_end:
@@ -692,7 +716,7 @@ def employee_days(conn, employees, start, end, settings, today=None, machine_onl
             active =(not e["join_date"] or ds >= e["join_date"][:10]) and (not e["exit_date"] or ds <= e["exit_date"][:10])
             rec = evaluate_day(
                 d, None, shift, settings, sessions=by_day.get(d, []),
-                weekly_off=is_weekly_off(d, offs, roster_e.get(ds)), holiday=ctx["holidays"].get(ds),
+                weekly_off=is_weekly_off(d, offs_on(d), roster_e.get(ds)), holiday=ctx["holidays"].get(ds),
                 leave=ctx["leaves"][e["id"]].get(ds), override=ctx["overrides"][e["id"]].get(ds),
                 active=active, today=today, paid_break=bool(e.get("paid_break")), multi=multi,
                 gate_passes=ctx["gates"][e["id"]].get(ds, ()))

@@ -776,3 +776,74 @@ def test_pdf_writer_makes_a_valid_document():
     assert doc.page_count == 2 and doc[1].rect.width > doc[1].rect.height
     assert "Hello (world) - café" in doc[0].get_text()
     assert text_width(fit("a very long employee name indeed", 60, 9), 9) <= 60
+
+
+def test_make_offs_on_newest_change_wins():
+    rows = [{"id": 1, "from_date": "2026-11-10", "to_date": None, "weekly_off": "2"},
+            {"id": 2, "from_date": "2026-11-20", "to_date": "2026-11-22", "weekly_off": ""}]
+    on = engine.make_offs_on(rows, "6")
+    assert on(dt.date(2026, 11, 9)) == {6}          # before any change: the profile
+    assert on(dt.date(2026, 11, 10)) == {2}         # from 10 Nov: Wednesday
+    assert on(dt.date(2026, 11, 21)) == set()       # 20-22 Nov: no weekly off (newer entry wins)
+    assert on(dt.date(2026, 11, 23)) == {2}         # then Wednesday again
+
+
+def test_weekly_off_change_and_one_day_switch(tmp_path, monkeypatch):
+    from payroll import db as dbm
+    monkeypatch.setattr(dbm, "DB_PATH", str(tmp_path / "w.db"))
+    from payroll.app import create_app
+    app = create_app(start_sync=False)
+    app.config["TESTING"] = True
+    c = app.test_client()
+    with c.session_transaction() as s:
+        s["csrf"] = "t"
+    c.post("/setup", data={"username": "admin", "password": "secret123", "csrf": "t"})
+    c.post("/login", data={"username": "admin", "password": "secret123", "csrf": "t"})
+    with c.session_transaction() as s:
+        s["csrf"] = "t"
+    with dbm.tx() as conn:
+        gen = conn.execute("SELECT id FROM shifts WHERE name='General'").fetchone()[0]
+        conn.execute("INSERT INTO employees(id, device_user_id, name, shift_id, weekly_off) VALUES (7, '7', 'Ravi', ?, '6')", (gen,))
+
+    def days(month="2026-11"):
+        conn = dbm.connect()
+        a, b = engine.month_range(month)
+        emps = [dict(r) for r in conn.execute("SELECT * FROM employees")]
+        return {d["date"]: d for d in engine.employee_days(conn, emps, a, b, dbm.get_settings(conn), today=dt.date(2026, 12, 15))[7]["days"]}
+
+    def post(url, **data):
+        data["csrf"] = "t"
+        return c.post(url, data=data, follow_redirects=True)
+
+    def post_multi(url, data):
+        data.append(("csrf", "t"))
+        from werkzeug.datastructures import MultiDict
+        return c.post(url, data=MultiDict(data), follow_redirects=True)
+
+    oct_before = days("2026-10")
+    assert days()[dt.date(2026, 11, 15)]["status"] == "WO"           # Sunday from the profile
+    # roster changed from 18 Nov: weekly off Wednesday
+    r = post_multi("/employees/7/weekly_off", [("month", "2026-11"), ("wd", "2"), ("from_date", "2026-11-18"), ("reason", "roster changed")])
+    assert "Weekly off for Ravi: Wed from 2026-11-18 onwards" in r.get_data(as_text=True)
+    d = days()
+    assert d[dt.date(2026, 11, 15)]["status"] == "WO" and d[dt.date(2026, 11, 22)]["status"] == "A"   # Sundays: before / after
+    assert d[dt.date(2026, 11, 18)]["status"] == "WO" and d[dt.date(2026, 11, 25)]["status"] == "WO"  # Wednesdays after
+    assert d[dt.date(2026, 11, 11)]["status"] == "A"                                                   # Wednesday before
+    assert {k: v["status"] for k, v in days("2026-10").items()} == {k: v["status"] for k, v in oct_before.items()}  # past month untouched
+    page = c.get("/attendance/employee/7?month=2026-11").get_data(as_text=True)
+    assert "Change weekly off" in page and "roster changed" in page and "2026-11-18 → 2026-11-30" in page
+    # one-day swap: Wednesday 25 Nov worked as a normal day, Thursday 26 Nov off instead
+    post("/attendance/employee/7/day_type", date="2026-11-25", value="work")
+    post("/attendance/employee/7/day_type", date="2026-11-26", value="off")
+    d = days()
+    assert d[dt.date(2026, 11, 25)]["status"] == "A" and d[dt.date(2026, 11, 26)]["status"] == "WO"
+    assert "weekly off (set)" in c.get("/attendance/employee/7?month=2026-11").get_data(as_text=True)
+    post("/attendance/employee/7/day_type", date="2026-11-25", value="default")
+    assert days()[dt.date(2026, 11, 25)]["status"] == "WO"
+    # the Roster grid shows the new weekly off as the default
+    assert c.get("/roster?month=2026-11").status_code == 200
+    # removing the change brings the profile back
+    with dbm.tx() as conn:
+        wid = conn.execute("SELECT id FROM weekly_off_changes").fetchone()[0]
+    post("/employees/7/weekly_off", month="2026-11", delete=str(wid))
+    assert days()[dt.date(2026, 11, 22)]["status"] == "WO" and days()[dt.date(2026, 11, 18)]["status"] == "A"

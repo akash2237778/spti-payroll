@@ -411,3 +411,7 @@ button.busy { opacity: .7; cursor: progress; }
 .grace-bar input[type=number] { width: 4.2em; padding: 3px 6px; }
 .table-bar .grace-bar { margin-left: auto; }
 .table-bar .grace-bar + .late-bar { margin-left: 0; }
+
+/* ---- weekly off changes panel / one-day switch */
+.wd-pick { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 4px 0; }
+.day-type { margin-top: 8px; gap: 6px; }

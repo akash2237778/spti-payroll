@@ -638,7 +638,7 @@ def _ensure_range_unlocked(from_date, to_date):
     b = dt.date.fromisoformat(to_date) if to_date else dt.date.today()
     for r in g.conn.execute("SELECT month FROM payroll_runs WHERE status = 'final'"):
         if a.strftime("%Y-%m") <= r["month"] <= b.strftime("%Y-%m"):
-            abort(409, f"Payroll for {r['month']} is finalized; reopen it before changing shifts in that month.")
+            abort(409, f"Payroll for {r['month']} is finalized; reopen it before changing that month.")
 
 
 def shift_codes(shifts):
@@ -722,11 +722,11 @@ def roster():
     for e in emps:
         base = by_id.get(e["shift_id"]) or shifts[0]
         plain = engine.make_shift_on(ctx["assignments"].get(e["id"], []), base, by_id)   # without the roster
-        offs = {int(x) for x in (e["weekly_off"] or "").split(",") if x.strip() != ""}
+        offs_on = engine.make_offs_on(ctx["wo_changes"].get(e["id"], []), e["weekly_off"])
         ro = ctx["roster"].get(e["id"], {})
         cells = []
         for d in days:
-            dflt = "WO" if d.weekday() in offs else codes[plain(d)["id"]]
+            dflt = "WO" if d.weekday() in offs_on(d) else codes[plain(d)["id"]]
             r = ro.get(d.isoformat())
             if r is None:
                 cur = "def"
@@ -741,6 +741,104 @@ def roster():
     prev, nxt = month_nav(month)
     return render_template("roster.html", month=month, days=days, grid=grid, shifts=shifts, codes=codes, prev=prev, nxt=nxt,
                            locked=payroll.run_status(g.conn, month) == "final", holidays=ctx["holidays"])
+
+
+def wo_text(code):
+    days = sorted(engine.parse_offs(code))
+    return ", ".join(app.jinja_env.globals["WEEKDAYS"][d] for d in days) if days else "no weekly off"
+
+
+def wo_history(eid, month):
+    """Weekly-off changes touching the month, with the dates each one still applies on (newest wins), clipped to it."""
+    try:
+        rows = [dict(r) for r in g.conn.execute("SELECT * FROM weekly_off_changes WHERE employee_id = ? ORDER BY from_date DESC, id DESC", (eid,))]
+    except Exception:   # older database without the table
+        return []
+    rows = shift_effective(rows)
+    m0, m1 = (x.isoformat() for x in engine.month_range(month))
+    out = []
+    for r in rows:
+        if r["from_date"] > m1 or (r["to_date"] and r["to_date"] < m0):
+            continue
+        r["in_effect"] = [(max(a, m0), min(b or m1, m1)) for a, b in r["in_effect"] if a <= m1 and (b is None or b >= m0)]
+        r["days_text"] = wo_text(r["weekly_off"])
+        out.append(r)
+    return out
+
+
+def _back(eid, month):
+    back = request.form.get("back", "")
+    return back if back.startswith("/") and not back.startswith("//") else url_for("att_employee", eid=eid, month=month)
+
+
+@app.route("/employees/<int:eid>/weekly_off", methods=["POST"])
+@edit_required
+def employee_weekly_off(eid):
+    """Weekly off days from a date (optionally to a date) - for a roster that changes part-way.
+    The employee profile's weekly off applies wherever no change covers the date; the newest change wins on overlap."""
+    emp = g.conn.execute("SELECT * FROM employees WHERE id = ?", (eid,)).fetchone() or abort(404)
+    f = request.form
+    month = f.get("month") or cur_month()
+    if f.get("delete"):
+        row = g.conn.execute("SELECT * FROM weekly_off_changes WHERE id=? AND employee_id=?", (int(f["delete"]), eid)).fetchone() or abort(404)
+        _ensure_range_unlocked(row["from_date"], row["to_date"])
+        g.conn.execute("DELETE FROM weekly_off_changes WHERE id = ?", (row["id"],))
+        audit("weekly_off_delete", {"emp": eid, "from": row["from_date"], "to": row["to_date"], "weekly_off": row["weekly_off"]})
+        flash("Weekly off change removed; attendance recalculated", "ok")
+        return redirect(_back(eid, month))
+    try:
+        frm = dt.date.fromisoformat(f["from_date"]).isoformat()
+        to = dt.date.fromisoformat(f["to_date"]).isoformat() if (f.get("to_date") or "").strip() else None
+    except (KeyError, ValueError):
+        flash("Not saved: pick a valid From date", "error")
+        return redirect(_back(eid, month))
+    if to and to < frm:
+        flash("Not saved: To date is before From date", "error")
+        return redirect(_back(eid, month))
+    days = sorted({int(x) for x in f.getlist("wd") if x.isdigit() and 0 <= int(x) <= 6})
+    code = ",".join(str(d) for d in days)
+    _ensure_range_unlocked(frm, to)
+    g.conn.execute("""INSERT INTO weekly_off_changes(employee_id, from_date, to_date, weekly_off, reason, created_by, created_at)
+                      VALUES (?,?,?,?,?,?,?)""", (eid, frm, to, code, (f.get("reason") or "").strip(), g.user["username"],
+                                                   dt.datetime.now().strftime(TS_FMT)))
+    audit("weekly_off_change", {"emp": eid, "from": frm, "to": to, "weekly_off": code})
+    flash(f"Weekly off for {emp['name']}: {wo_text(code)} from {frm}" + (f" to {to}" if to else " onwards")
+          + ". Attendance recalculated.", "ok")
+    return redirect(_back(eid, month))
+
+
+@app.route("/attendance/employee/<int:eid>/day_type", methods=["POST"])
+@edit_required
+def day_type(eid):
+    """One day as weekly off or as a working day (a roster entry, so the Roster page shows it too)."""
+    emp = g.conn.execute("SELECT * FROM employees WHERE id = ?", (eid,)).fetchone() or abort(404)
+    f = request.form
+    try:
+        day = dt.date.fromisoformat(f["date"])
+    except (KeyError, ValueError):
+        abort(400)
+    ds = day.isoformat()
+    ensure_unlocked(ds)
+    val = f.get("value")
+    if val not in ("off", "work", "default"):
+        abort(400)
+    row = g.conn.execute("SELECT * FROM roster WHERE employee_id=? AND work_date=?", (eid, ds)).fetchone()
+    if val == "default":
+        if row and row["shift_id"]:
+            g.conn.execute("UPDATE roster SET off = NULL WHERE id = ?", (row["id"],))
+        elif row:
+            g.conn.execute("DELETE FROM roster WHERE id = ?", (row["id"],))
+        msg = "back to the planned weekly off"
+    else:
+        off = 1 if val == "off" else 0
+        g.conn.execute("""INSERT INTO roster(employee_id, work_date, shift_id, off, created_by, created_at) VALUES (?,?,?,?,?,?)
+                          ON CONFLICT(employee_id, work_date) DO UPDATE SET off=excluded.off,
+                          created_by=excluded.created_by, created_at=excluded.created_at""",
+                       (eid, ds, row["shift_id"] if row else None, off, g.user["username"], dt.datetime.now().strftime(TS_FMT)))
+        msg = "weekly off" if off else "working day"
+    audit("day_type", {"emp": eid, "date": ds, "value": val})
+    flash(f"{emp['name']} {day.strftime('%d %b')}: {msg}", "ok")
+    return redirect(_back(eid, ds[:7]))
 
 
 @app.route("/employees/<int:eid>/shifts", methods=["POST"])
@@ -1180,7 +1278,8 @@ def att_employee(eid):
         attach_bank_paid([row], month)
     shift_graces = sorted({engine.ot_grace(dict(sh)) for sh in g.conn.execute("SELECT * FROM shifts").fetchall()
                            if any((d["shift"].get("id") == sh["id"]) for d in row["days"])}) or [engine.ot_grace(dict(row["shift"]))]
-    return render_template("employee_month.html", ot_grace_set=ot_grace_month(eid, month), shift_graces=shift_graces, adv=adv,PAY_MODES=payroll.PAY_MODES, row=row, emp=emp, month=month, prev=prev, nxt=nxt, locked=locked, others=others,
+    return render_template("employee_month.html", wo_hist=wo_history(eid, month), wo_profile=wo_text(emp["weekly_off"]),
+                           ot_grace_set=ot_grace_month(eid, month), shift_graces=shift_graces, adv=adv,PAY_MODES=payroll.PAY_MODES, row=row, emp=emp, month=month, prev=prev, nxt=nxt, locked=locked, others=others,
                            edited=edited_set(m_start, m_end, eid),
                            history=shift_history(eid, month), shifts=g.conn.execute("SELECT * FROM shifts").fetchall(),
                            adjs=g.conn.execute("""SELECT * FROM adjustments WHERE employee_id=? AND month=? AND kind != 'advance'
