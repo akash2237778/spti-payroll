@@ -3,9 +3,9 @@
 {% block page_class %}print-landscape{% endblock %}
 {% block body %}
 <h1>Shift roster
-  <span class="nav-month small noprint"><a class="btn light small" href="{{ url_with(month=prev) }}">‹</a>
+  <span class="nav-month small noprint"><a class="btn light small" href="{{ url_with(month=prev) }}" title="Previous month" aria-label="Previous month ({{ prev|mon }})">&larr; {{ prev|mon }}</a>
     <form class="inline" method="get"><input type="month" name="month" value="{{ month }}" onchange="this.form.submit()"></form>
-    <a class="btn light small" href="{{ url_with(month=nxt) }}">›</a></span>
+    <a class="btn light small" href="{{ url_with(month=nxt) }}" title="Next month" aria-label="Next month ({{ nxt|mon }})">{{ nxt|mon }} &rarr;</a></span>
   {% if locked %}<span class="badge bad">payroll finalized - locked</span>{% endif %}
 </h1>
 <p class="small muted noprint">Plan who works which shift and who is off, day by day. A roster day wins over the employee's

@@ -2,8 +2,8 @@
 {% block title %}Holidays{% endblock %}
 {% block body %}
 <h1>Holidays {{ year }}
-  <span class="nav-month"><a class="btn light small" href="{{ url_for('holidays', year=year|int - 1) }}">&larr;</a>
-  <a class="btn light small" href="{{ url_for('holidays', year=year|int + 1) }}">&rarr;</a></span></h1>
+  <span class="nav-month"><a class="btn light small" href="{{ url_for('holidays', year=year|int - 1) }}" title="Previous year">&larr; {{ year|int - 1 }}</a>
+  <a class="btn light small" href="{{ url_for('holidays', year=year|int + 1) }}" title="Next year">{{ year|int + 1 }} &rarr;</a></span></h1>
 <p class="muted">A <b>paid holiday</b> counts as a paid day for everyone who doesn't work (like a weekly off).
 Anyone who works on it is shown as <b>HP</b>; the hours worked on it are paid as overtime, the same as working on a weekly off (see Settings).</p>
 {% if can_edit %}

@@ -4,7 +4,7 @@
 <h1>Bulk edit salaries (active employees) {{ sort_toggle() }}</h1>
 <p class="muted">Set salary type and rate for everyone in one go. Monthly = fixed monthly salary, Daily = wage per day, Hourly = wage per hour. Staff are paid on payable days only (no overtime).</p>
 <form method="post">{{ csrf_field() }}
-<div class="scroll"><table>
+<div class="scroll"><table data-find="name or ID">
   <tr><th>ID</th><th>Name</th><th>Department</th><th>Shift</th><th>Category</th><th>Type</th><th>Rate ({{ cur }})</th><th>OT</th><th>OT x</th><th>Paid lunch</th><th>Salary paid</th><th>Bank {{ cur }} / %</th>{% if settings.salary_components == '1' %}<th>HRA</th><th>Conveyance</th><th>Other allow.</th>{% endif %}<th>PF</th><th>ESI</th></tr>
   {% for e in rows %}<tr>
     <td>{{ e.device_user_id }}<input type="hidden" name="id" value="{{ e.id }}"></td><td>{{ e.name }}</td>

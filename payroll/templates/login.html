@@ -5,8 +5,10 @@
   <h1>{{ settings.company_name }} Payroll</h1>
   <p class="muted">{{ 'First run: create the administrator account.' if setup else 'Sign in to continue.' }}</p>
   <form method="post">{{ csrf_field() }}
-    <label>Username</label><input name="username" required autofocus>
-    <label>Password</label><input name="password" type="password" required>
+    <label for="lg-user">Username</label><input id="lg-user" name="username" required autofocus autocomplete="username"
+      autocapitalize="none" autocorrect="off" spellcheck="false">
+    <label for="lg-pass">Password</label><input id="lg-pass" name="password" type="password" required
+      autocomplete="{{ 'new-password' if setup else 'current-password' }}"{{ ' minlength=6' if setup }}>
     <button style="width:100%">{{ 'Create admin' if setup else 'Sign in' }}</button>
   </form>
 </div>

@@ -55,6 +55,16 @@ def amt_fmt(v):
     return f"{float(v or 0):.2f}".rstrip("0").rstrip(".")
 
 
+@app.template_filter("mon")
+def mon_fmt(v):
+    """'2026-09' -> 'Sep' (with the year when it is not this year: 'Dec 2025')."""
+    try:
+        d = dt.datetime.strptime(str(v)[:7], "%Y-%m")
+    except ValueError:
+        return v
+    return d.strftime("%b") if d.year == dt.date.today().year else d.strftime("%b %Y")
+
+
 @app.template_filter("days")
 def days_fmt(v):
     v = float(v or 0)
@@ -408,7 +418,7 @@ def dashboard():
     last_punch = g.conn.execute("SELECT MAX(ts) FROM punches").fetchone()[0]
     total_punches = g.conn.execute("SELECT COUNT(*) FROM punches").fetchone()[0]
     holiday = g.conn.execute("SELECT * FROM holidays WHERE hdate = ?", (day.isoformat(),)).fetchone()
-    return render_template("dashboard.html", rows=rows, stats=stats, day=day, devices=devices, holiday=holiday,
+    return render_template("dashboard.html", rows=rows, stats=stats, day=day, today=today, devices=devices, holiday=holiday,
                            today_order=today_order, groups=groups, group_counts=group_counts,
                            edited=edited_set(day, day),
                            last_punch=last_punch, total_punches=total_punches,

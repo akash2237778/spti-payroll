@@ -17,7 +17,7 @@ average daily wage is ≤ {{ cur }}{{ settings.esi_low_wage_daily }}. <b>Pay by 
   <div class="stat"><span>Employer share</span><b>{{ cur }}{{ tot.esi_employer|money }}</b></div>
   <div class="stat ok"><span>Total to deposit</span><b>{{ cur }}{{ (tot.esi + tot.esi_employer)|money }}</b></div>
 </div>
-<div class="scroll"><table>
+<div class="scroll"><table data-find="name or ESI number">
   <tr><th>Emp ID</th><th>Name</th><th>IP number</th><th class="n">Days paid</th><th class="n">Gross</th><th class="n">Overtime</th>
     <th class="n">ESI wages</th><th class="n">Employee</th><th class="n">Employer</th><th class="n">Total</th><th>Note</th></tr>
   {% for r in covered %}{% set p = r.pay %}

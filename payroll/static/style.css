@@ -415,3 +415,34 @@ button.busy { opacity: .7; cursor: progress; }
 /* ---- weekly off changes panel / one-day switch */
 .wd-pick { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 4px 0; }
 .day-type { margin-top: 8px; gap: 6px; }
+
+/* ===================================================================== UI/UX fixes (2026-11-26) */
+/* red buttons stay red on hover (the general hover made them blue, so Delete looked harmless) */
+button.danger:hover, .btn.danger:hover { background: #a93226; border-color: #a93226; }
+/* a disabled button looks disabled */
+button:disabled:not(.done):not(.busy), .btn[aria-disabled=true] { opacity: .5; cursor: not-allowed; }
+button:disabled:not(.done):not(.busy):hover { background: var(--brand); }
+button.light:disabled:not(.done):not(.busy):hover { background: #fff; }
+textarea:focus { outline: 2px solid #9cc3e8; border-color: var(--brand-2); }
+/* column headings stick only inside scrolling boxes; elsewhere they slid under the top bar */
+th { position: static; }
+.scroll th, .roster-wrap th { position: sticky; top: 0; z-index: 2; }
+/* wide registers: the name column stays in view while scrolling sideways */
+.scroll td.stick, .scroll th.stick { position: sticky; left: 0; background: #fff; z-index: 1; box-shadow: 1px 0 0 var(--line); }
+.scroll th.stick { z-index: 3; background: #eef2f6; }
+.scroll tr:hover td.stick { background: #f8fafc; }
+/* quick find above long lists */
+.tfind { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; flex-wrap: wrap; }
+.tfind input { width: min(320px, 100%); padding-left: 30px;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%236b7785' stroke-width='2'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='m11 11 4 4'/%3E%3C/svg%3E") no-repeat 9px center; }
+.tfind .count { font-size: 12px; color: var(--muted); }
+tr.tf-hide { display: none; }
+/* clicking a label now focuses its field */
+label[for] { cursor: pointer; }
+.nav-month .btn { min-width: 34px; text-align: center; }
+@media print { .tfind { display: none !important; } }
+
+/* in-page links land below the sticky top bar */
+main [id] { scroll-margin-top: 70px; }
+.emp-actions .jump { margin-left: auto; align-self: center; color: var(--muted); }
+@media (max-width: 760px) { .emp-actions .jump { margin-left: 0; flex: 1 1 100%; } }

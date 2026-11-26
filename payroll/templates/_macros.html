@@ -2,9 +2,9 @@
 <span class="st st-{{ code }}{{ ' ov' if ov }}" title="{{ title or STATUS_LABELS.get(code, code) }}">{{ code }}</span>
 {%- endmacro %}
 {% macro monthnav(endpoint, month, prev, nxt) -%}
-<span class="nav-month noprint"><a class="btn light small" href="{{ url_for(endpoint, month=prev, **kwargs) }}">&larr;</a>
-<form class="inline" method="get"><input type="month" name="month" value="{{ month }}" onchange="this.form.submit()"></form>
-<a class="btn light small" href="{{ url_for(endpoint, month=nxt, **kwargs) }}">&rarr;</a></span>
+<span class="nav-month noprint"><a class="btn light small" href="{{ url_for(endpoint, month=prev, **kwargs) }}" title="Previous month" aria-label="Previous month ({{ prev|mon }})">&larr; {{ prev|mon }}</a>
+<form class="inline" method="get">{% for k, v in kwargs.items() if k != 'month' %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<input type="month" name="month" value="{{ month }}" onchange="this.form.submit()" aria-label="Month"></form>
+<a class="btn light small" href="{{ url_for(endpoint, month=nxt, **kwargs) }}" title="Next month" aria-label="Next month ({{ nxt|mon }})">{{ nxt|mon }} &rarr;</a></span>
 {%- endmacro %}
 {% macro csrf_field() %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
 {% macro legend() %}

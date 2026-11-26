@@ -2,9 +2,10 @@
 {% block title %}Today{% endblock %}
 {% block body %}
 <h1>Attendance for {{ day.strftime('%a, %d %b %Y') }}
-  <span class="nav-month"><a class="btn light small" href="{{ url_for('dashboard', date=prev) }}">&larr;</a>
-  <form class="inline"><input type="date" name="date" value="{{ day.isoformat() }}" onchange="this.form.submit()"></form>
-  <a class="btn light small" href="{{ url_for('dashboard', date=nxt) }}">&rarr;</a></span>
+  <span class="nav-month"><a class="btn light small" href="{{ url_for('dashboard', date=prev) }}" title="Previous day" aria-label="Previous day">&larr;</a>
+  <form class="inline"><input type="date" name="date" value="{{ day.isoformat() }}" onchange="this.form.submit()" aria-label="Date"></form>
+  <a class="btn light small" href="{{ url_for('dashboard', date=nxt) }}" title="Next day" aria-label="Next day">&rarr;</a>
+  {% if day != today %}<a class="btn light small" href="{{ url_for('dashboard') }}">Today</a>{% endif %}</span>
   {{ sort_toggle(status=True) }}
   {% if holiday %}<span class="badge {{ 'ok' if holiday.paid else '' }}">{{ 'Paid' if holiday.paid else 'Unpaid' }} holiday: {{ holiday.name }}</span>
   {% elif can_edit %}
@@ -36,7 +37,7 @@
     {% endfor %}{% endif %}
   </div>
 </div>
-<div class="scroll"><table>
+<div class="scroll"><table data-find="name, ID, department or status">
 <thead>  <tr><th>ID</th><th>Name</th><th>Dept</th><th>Status</th><th>In</th><th>Out</th><th class="n">Worked</th><th class="n">Late</th><th class="n">Early out</th><th class="n">OT</th><th>Punches</th><th></th></tr></thead>
   {% for e, r in rows %}
   {% set gk = groups[loop.index0] %}

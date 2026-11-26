@@ -47,6 +47,68 @@
   {% block body %}{% endblock %}
 </main>
 <script>
+/* Labels written next to their field (<label>Name</label><input>) are tied to it: clicking the label focuses the field
+   and screen readers announce the field by its label. */
+(function () {
+  var n = 0, CTRL = 'input:not([type=hidden]), select, textarea';
+  function ctrl(el) {
+    if (!el || el.tagName === 'LABEL') return null;
+    if (el.matches(CTRL)) return el;
+    var c = el.querySelectorAll(CTRL);
+    return c.length === 1 ? c[0] : null;
+  }
+  document.querySelectorAll('label:not([for])').forEach(function (l) {
+    if (l.querySelector(CTRL)) return;
+    var c = ctrl(l.nextElementSibling);
+    if (!c || (c.id && document.querySelector('label[for="' + c.id + '"]'))) return;
+    if (!c.id) c.id = 'fld-' + (++n);
+    l.htmlFor = c.id;
+  });
+})();
+
+/* Quick find above long lists: <table data-find="what to type">. Type part of a name, ID, status ...; Esc clears;
+   "/" jumps to the box. The text is kept while moving between months / pages of the same kind. */
+(function () {
+  document.querySelectorAll('table[data-find]').forEach(function (t, ti) {
+    var rows = Array.prototype.filter.call(t.rows, function (r) { return r.querySelector('td') && !r.hidden && !r.classList.contains('grp-head'); });
+    if (rows.length < 8) return;
+    rows.forEach(function (r) { r.dataset.tf = (r.innerText || r.textContent).toLowerCase().replace(/\s+/g, ' '); });
+    var heads = Array.prototype.filter.call(t.rows, function (r) { return r.classList.contains('grp-head'); });
+    var box = document.createElement('div'); box.className = 'tfind noprint';
+    box.innerHTML = '<input type="search" placeholder="Find: ' + t.dataset.find + '" aria-label="Find in this list"><span class="count"></span>';
+    var anchor = t.closest('.scroll') || t; anchor.parentNode.insertBefore(box, anchor);
+    var inp = box.querySelector('input'), cnt = box.querySelector('.count'), key = 'spti-find:' + location.pathname + ':' + ti;
+    function run() {
+      var q = inp.value.trim().toLowerCase(), words = q ? q.split(/\s+/) : [], shown = 0;
+      rows.forEach(function (r) {
+        var ok = words.every(function (w) { return r.dataset.tf.indexOf(w) !== -1; });
+        r.classList.toggle('tf-hide', !ok); if (ok) shown++;
+      });
+      heads.forEach(function (h) { h.classList.toggle('tf-hide', !!q); });
+      cnt.textContent = q ? shown + ' of ' + rows.length : '';
+      try { sessionStorage.setItem(key, inp.value); } catch (e) {}
+    }
+    inp.addEventListener('input', run);
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Escape') { inp.value = ''; run(); } });
+    try { var v = sessionStorage.getItem(key); if (v) { inp.value = v; run(); } } catch (e) {}
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== '/' || /INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '')) return;
+    var i = document.querySelector('.tfind input'); if (i) { e.preventDefault(); i.focus(); i.select(); }
+  });
+})();
+</script>
+<script>
+/* Red (danger) buttons and buttons with data-confirm ask first, unless their form already asks (onsubmit). */
+document.addEventListener('submit', function (e) {
+  var b = e.submitter, f = e.target;
+  if (!b || f.hasAttribute('onsubmit') || b.hasAttribute('onclick')) return;
+  if (!(b.classList.contains('danger') || b.dataset.confirm)) return;
+  var what = b.dataset.confirm || ((b.textContent || '').trim() + ' - are you sure?');
+  if (!confirm(what)) { e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);
+</script>
+<script>
 /* After saving: keep the reader's place (page + scrolling tables) and show which button did the saving -
    it is greyed out with a tick until something in its form changes. While saving the button shows "Saving...". */
 (function () {

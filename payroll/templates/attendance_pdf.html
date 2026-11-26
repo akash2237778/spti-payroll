@@ -2,9 +2,9 @@
 {% block title %}Attendance PDF{% endblock %}
 {% block body %}
 <h1>Attendance PDF
-  <span class="nav-month small"><a class="btn light small" href="{{ url_with(month=prev) }}">‹</a>
+  <span class="nav-month small"><a class="btn light small" href="{{ url_with(month=prev) }}" title="Previous month" aria-label="Previous month ({{ prev|mon }})">&larr; {{ prev|mon }}</a>
     <form class="inline" method="get"><input type="month" name="month" value="{{ month }}" onchange="this.form.submit()"></form>
-    <a class="btn light small" href="{{ url_with(month=nxt) }}">›</a></span>
+    <a class="btn light small" href="{{ url_with(month=nxt) }}" title="Next month" aria-label="Next month ({{ nxt|mon }})">{{ nxt|mon }} &rarr;</a></span>
   <a class="btn light small" href="{{ url_for('att_monthly', month=month) }}">← Attendance</a></h1>
 <p class="muted small">Attendance only - no salary or money. Tick the employees, choose the layout and download.</p>
 

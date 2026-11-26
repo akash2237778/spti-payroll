@@ -22,6 +22,8 @@
   <a class="btn light small" href="{{ url_for('attendance_report', month=month, eid=emp.id) }}" target="_blank">🖨 Print statement</a>
   {% if can_pay %}<a class="btn light small" href="{{ url_for('export_formula_xlsx', month=month, eid=emp.id) }}">Excel with formulas</a>{% endif %}
   <a class="btn light small" href="{{ url_for('attendance_pdf_view', month=month, eid=emp.id) }}">Attendance PDF</a>
+  <nav class="jump small" aria-label="On this page">Jump to: <a href="#days">Days</a> · <a href="#final-totals">Final totals</a>{% if can_pay %} ·
+    <a href="#salary">Salary</a> · <a href="#payments">Payments</a> · <a href="#advances">Advances</a>{% endif %}</nav>
 </div>
 {% set panel_month = month %}{% set panel_from = none %}{% set panel_to = none %}{% set panel_open = false %}
 {% include "_shift_panel.html" %}
@@ -66,7 +68,7 @@
   </div>
   {% endif %}
 </div>
-<div class="scroll" style="margin-top:8px"><table>
+<div class="scroll" style="margin-top:8px" id="days"><table>
 <thead>  <tr><th>Date</th><th>Day</th><th>Shift</th><th>Status</th><th>In</th><th>Out</th><th class="n">Worked</th><th class="n">Late</th><th class="n">Early out</th><th class="n">OT</th><th class="n" title="OT minutes taken off for coming late - chosen day by day">Late penalty</th><th class="n" title="Left early but given a full day: minutes taken off overtime">Short (OT −)</th><th class="n" title="Payable days this day contributes: worked + extra + paid weekly off / holiday / leave">Day credit</th><th>All punches</th><th>Notes</th><th></th></tr></thead>
   {% for d in row.days %}
   {% set n_punch = d.punches|length %}
@@ -113,7 +115,8 @@
           <input type="hidden" name="orphan_id" value="{{ orphan.ids[0] if orphan else '' }}"><input type="hidden" name="orphan_role" value="{{ d.suggest.orphan_role }}">
           <button class="small" title="Add {{ d.suggest.role|upper }} at {{ d.suggest.ts.strftime('%d %b %H:%M') }}">+{{ d.suggest.role|upper }} {{ d.suggest.ts.strftime('%H:%M') }}</button></form>
         {% endif %}
-        <button type="button" class="light small" onclick="document.getElementById('qf{{ d.date.day }}').hidden = !document.getElementById('qf{{ d.date.day }}').hidden">✎</button>
+        <button type="button" class="light small" title="Correct this day: in/out times, status, weekly off" aria-label="Correct {{ d.date.strftime('%d %b') }}" aria-controls="qf{{ d.date.day }}"
+          onclick="var r = document.getElementById('qf{{ d.date.day }}'); r.hidden = !r.hidden; this.setAttribute('aria-expanded', !r.hidden); if (!r.hidden) { var f = r.querySelector('input:not([type=hidden])'); if (f) f.focus({preventScroll: true}); }">✎</button>
       {% endif %}
       <a class="small" href="{{ url_for('att_day', eid=emp.id, date=d.date.isoformat(), back=request.full_path) }}">details</a></td>
   </tr>
@@ -369,7 +372,7 @@
   })();
   </script>
 
-  <h3 class="group-title noprint">Payments this month</h3>
+  <h3 class="group-title noprint" id="payments">Payments this month</h3>
   <div class="pane-grid three noprint">
     <form method="post" action="{{ url_for('pay_split', eid=emp.id) }}" class="sub">{{ csrf_field() }}
       <input type="hidden" name="month" value="{{ month }}"><input type="hidden" name="back" value="{{ request.full_path }}#salary">
@@ -438,7 +441,7 @@
     {% endif %}
   </div>
 
-  <h3 class="group-title noprint">Advance &amp; deductions</h3>
+  <h3 class="group-title noprint" id="advances">Advance &amp; deductions</h3>
   <div class="pane-grid two noprint flow">
     <div class="sub">
       <h3>Advance</h3>
@@ -487,7 +490,7 @@
           <td class="n" style="color:{{ 'var(--bad)' if a.kind in ('deduction', 'tds') else 'var(--ok)' }}">{{ '−' if a.kind in ('deduction', 'tds') else '+' }}{{ cur }}{{ a.amount|money }}</td>
           <td style="width:1%">{% if not locked %}<form method="post" action="{{ url_for('adjustments', month=month) }}" class="inline" onsubmit="return confirm('Remove this entry?')">{{ csrf_field() }}
             <input type="hidden" name="delete" value="{{ a.id }}"><input type="hidden" name="back" value="{{ request.full_path }}#other-deductions">
-            <button class="light small" title="Remove">✕</button></form>{% endif %}</td></tr>
+            <button class="light small" title="Remove this deduction" aria-label="Remove this deduction" data-confirm="Remove this deduction?">✕</button></form>{% endif %}</td></tr>
         {% endfor %}
       </table>
       {% else %}<p class="small muted" style="margin:0">None this month.</p>{% endif %}

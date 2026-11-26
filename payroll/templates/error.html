@@ -1,2 +1,3 @@
 {% extends "base.html" %}{% block title %}Error{% endblock %}
-{% block body %}<div class="card"><h1>{{ e.code }} · {{ e.name }}</h1><p>{{ e.description }}</p><a class="btn light" href="javascript:history.back()">Go back</a></div>{% endblock %}
+{% block body %}<div class="card"><h1>{{ e.code }} · {{ e.name }}</h1><p>{{ e.description }}</p><a class="btn light" href="javascript:history.back()">Go back</a>
+  {% if e.code == 409 and user and can_pay %} <a class="btn light" href="{{ url_for('payroll_view', month=(e.description or '')[12:19]) if 'Payroll for ' in (e.description or '') else url_for('payroll_view') }}">Open payroll to reopen the month</a>{% endif %}</div>{% endblock %}

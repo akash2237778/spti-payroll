@@ -18,7 +18,7 @@
 </form>
 {% endif %}
 {{ legend() }}
-<div class="scroll" style="margin-top:8px"><table class="muster">
+<div class="scroll" style="margin-top:8px"><table class="muster" data-find="name or ID">
 <thead>  <tr><th class="name">Employee</th>
     {% for d in dates %}<th class="{{ 'sun' if d.weekday()==6 or d.isoformat() in hol }}" title="{{ hol[d.isoformat()].name if d.isoformat() in hol else '' }}">{{ d.day }}<br><span class="muted">{{ d.strftime('%a')[:2] }}</span></th>{% endfor %}
     <th>P</th><th>HD</th><th>A</th><th>WO</th><th>WOP</th><th>MP</th><th>Late</th><th>Payable</th><th>Hours</th><th>OT</th></tr></thead>
