@@ -1,5 +1,26 @@
 {% extends "base.html" %}{% from "_macros.html" import csrf_field with context %}
-{% block title %}Holidays{% endblock %}
+{% block title %}Holidays
+<h2 id="presence" style="margin-top:28px">Presence days {{ year }}</h2>
+<p class="muted">On a <b>presence day</b> nobody has to work: everyone who comes and punches <b>in or out (or both)</b> gets a
+<b>full working day</b>, with no late, early-out or missing-punch marks. Anyone who doesn't punch is absent as usual
+(leave still applies). Hours worked beyond the normal day still count as overtime. Employees whose weekly off falls on
+that date keep their weekly off.</p>
+{% if can_edit %}
+<div class="card">
+  <form method="post" class="row">{{ csrf_field() }}<input type="hidden" name="action" value="presence">
+    <div><label>Date</label><input type="date" name="pdate" required></div>
+    <div class="grow"><label>Reason</label><input name="name" style="width:100%" placeholder="e.g. Diwali puja - come and mark attendance"></div>
+    <button>Add presence day</button>
+  </form>
+</div>
+{% endif %}
+<table>
+  <tr><th>Date</th><th>Day</th><th>Reason</th><th>Added by</th><th></th></tr>
+  {% for p in pres %}<tr><td>{{ p.pdate }}</td><td>{{ p.pdate|dayname }}</td><td>{{ p.name }}</td><td class="small muted">{{ p.created_by or '' }}</td>
+    <td>{% if can_edit %}<form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="delete_presence" value="{{ p.pdate }}"><button class="danger small" data-confirm="Make {{ p.pdate }} a normal working day again?">Remove</button></form>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="5" class="muted">No presence days in {{ year }}.</td></tr>{% endfor %}
+</table>
+{% endblock %}
 {% block body %}
 <h1>Holidays {{ year }}
   <span class="nav-month"><a class="btn light small" href="{{ url_for('holidays', year=year|int - 1) }}" title="Previous year">&larr; {{ year|int - 1 }}</a>

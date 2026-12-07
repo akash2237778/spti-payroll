@@ -418,7 +418,9 @@ def dashboard():
     last_punch = g.conn.execute("SELECT MAX(ts) FROM punches").fetchone()[0]
     total_punches = g.conn.execute("SELECT COUNT(*) FROM punches").fetchone()[0]
     holiday = g.conn.execute("SELECT * FROM holidays WHERE hdate = ?", (day.isoformat(),)).fetchone()
+    presence = g.conn.execute("SELECT * FROM presence_days WHERE pdate = ?", (day.isoformat(),)).fetchone()
     return render_template("dashboard.html", rows=rows, stats=stats, day=day, today=today, devices=devices, holiday=holiday,
+                           presence=presence,
                            today_order=today_order, groups=groups, group_counts=group_counts,
                            edited=edited_set(day, day),
                            last_punch=last_punch, total_punches=total_punches,
@@ -1140,6 +1142,26 @@ def holidays():
             ensure_unlocked(h["hdate"])
             g.conn.execute("DELETE FROM holidays WHERE id = ?", (h["id"],))
             flash(f"Removed holiday {h['hdate']} {h['name']}", "ok")
+        elif f.get("action") == "presence":
+            pdate = f.get("pdate", "")
+            try:
+                dt.date.fromisoformat(pdate)
+            except ValueError:
+                abort(400, "Pick a date")
+            ensure_unlocked(pdate)
+            if g.conn.execute("SELECT 1 FROM holidays WHERE hdate = ?", (pdate,)).fetchone():
+                flash(f"{pdate} is already a holiday - remove the holiday first to make it a presence day.", "error")
+            else:
+                name = (f.get("name") or "").strip() or "Presence day"
+                g.conn.execute("INSERT OR REPLACE INTO presence_days(pdate, name, created_by, created_at) VALUES (?,?,?,?)",
+                               (pdate, name, g.user["username"], dt.datetime.now().isoformat(timespec="seconds")))
+                flash(f"{pdate} is a presence day ({name}): everyone with an in or out punch gets a full day. "
+                      "Attendance recalculated.", "ok")
+        elif f.get("delete_presence"):
+            pdate = f["delete_presence"]
+            ensure_unlocked(pdate)
+            g.conn.execute("DELETE FROM presence_days WHERE pdate = ?", (pdate,))
+            flash(f"{pdate} is a normal working day again", "ok")
         elif f.get("action") == "national":
             n = 0
             for md, name in NATIONAL_HOLIDAYS:
@@ -1156,7 +1178,8 @@ def holidays():
         back = f.get("back", "")
         return redirect(back if back.startswith("/") and not back.startswith("//") else url_for("holidays", year=year))
     rows = g.conn.execute("SELECT * FROM holidays WHERE hdate LIKE ? ORDER BY hdate", (year + "%",)).fetchall()
-    return render_template("holidays.html", rows=rows, year=year, national=NATIONAL_HOLIDAYS)
+    pres = g.conn.execute("SELECT * FROM presence_days WHERE pdate LIKE ? ORDER BY pdate", (year + "%",)).fetchall()
+    return render_template("holidays.html", rows=rows, pres=pres, year=year, national=NATIONAL_HOLIDAYS)
 
 
 # ------------------------------------------------------------------ attendance

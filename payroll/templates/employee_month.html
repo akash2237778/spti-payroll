@@ -105,7 +105,7 @@
       {% else %}{% for t in d.punches %}{{ t.strftime('%H:%M') }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}
       {% if d.get('gate_personal_min') %}<br><span style="color:var(--bad)">gate pass −{{ fmt_min(d.gate_personal_min) }}</span>{% endif %}
       {% if d.get('gate_official_min') %}<br><span style="color:var(--ok)">official +{{ fmt_min(d.gate_official_min) }}</span>{% endif %}</td>
-    <td class="small">{% if d.roster and d.roster.off is not none %}<span class="badge" title="Set on the Roster or with ✎">{{ 'weekly off (set)' if d.roster.off else 'working day (set)' }}</span> {% endif %}{{ d.holiday or '' }} {{ d.leave_type or '' }} {% for f in d.flags %}<span class="badge warn">{{ f }}</span> {% endfor %}</td>
+    <td class="small">{% if d.roster and d.roster.off is not none %}<span class="badge" title="Set on the Roster or with ✎">{{ 'weekly off (set)' if d.roster.off else 'working day (set)' }}</span> {% endif %}{{ d.holiday or '' }} {% if d.presence_day %}<span class="badge ok" title="Presence day: a punch is enough for a full day">presence day</span> {% endif %}{{ d.leave_type or '' }} {% for f in d.flags %}<span class="badge warn">{{ f }}</span> {% endfor %}</td>
     <td style="white-space:nowrap" class="noprint">
       {% if not locked and can_edit %}
         {% if d.suggest %}{% set orphan = (d.sessions|selectattr('orphan')|first) %}

@@ -8,10 +8,14 @@
   {% if day != today %}<a class="btn light small" href="{{ url_for('dashboard') }}">Today</a>{% endif %}</span>
   {{ sort_toggle(status=True) }}
   {% if holiday %}<span class="badge {{ 'ok' if holiday.paid else '' }}">{{ 'Paid' if holiday.paid else 'Unpaid' }} holiday: {{ holiday.name }}</span>
+  {% elif presence %}<a class="badge ok" href="{{ url_for('holidays', year=day.year) }}#presence" title="Anyone with an in or out punch gets a full day">Presence day: {{ presence.name }}</a>
   {% elif can_edit %}
   <form method="post" action="{{ url_for('holidays', year=day.year) }}" class="inline noprint" onsubmit="var n = prompt('Holiday name', 'National holiday'); this.elements['name'].value = n || ''; return !!n">
     {{ csrf_field() }}<input type="hidden" name="hdate" value="{{ day.isoformat() }}"><input type="hidden" name="name"><input type="hidden" name="paid" value="1">
     <input type="hidden" name="back" value="{{ request.full_path }}"><button class="light small">Mark as paid holiday</button></form>
+  <form method="post" action="{{ url_for('holidays', year=day.year) }}" class="inline noprint" onsubmit="var n = prompt('Presence day: everyone who punches in or out today gets a full day. Reason:', 'Presence day'); this.elements['name'].value = n || ''; return !!n">
+    {{ csrf_field() }}<input type="hidden" name="action" value="presence"><input type="hidden" name="pdate" value="{{ day.isoformat() }}"><input type="hidden" name="name">
+    <input type="hidden" name="back" value="{{ request.full_path }}"><button class="light small" title="Anyone who comes and punches in or out gets a full working day">Mark as presence day</button></form>
   {% endif %}
 </h1>
 <div class="stats">

@@ -847,3 +847,53 @@ def test_weekly_off_change_and_one_day_switch(tmp_path, monkeypatch):
         wid = conn.execute("SELECT id FROM weekly_off_changes").fetchone()[0]
     post("/employees/7/weekly_off", month="2026-11", delete=str(wid))
     assert days()[dt.date(2026, 11, 22)]["status"] == "WO" and days()[dt.date(2026, 11, 18)]["status"] == "A"
+
+
+def test_presence_day():
+    pd = {"pdate": D.isoformat(), "name": "Puja"}
+    for punches in ([t(9)], [t(17)], [t(10, 30), t(11)]):        # only in, only out, short visit
+        r = ev(punches, presence_day=pd)
+        assert r["status"] == "P" and r["work_credit"] == 1.0 and r["presence_day"] == "Puja"
+        assert r["late_min"] == 0 and r["early_min"] == 0 and r["early_short_min"] == 0
+        assert "missing punch" not in r["flags"] and "too short" not in r["flags"]
+    assert ev([], presence_day=pd)["status"] == "A"                  # didn't come
+    assert ev([t(9), t(22)], presence_day=pd)["ot_min"] > 0           # long day still earns OT
+    assert ev([], presence_day=pd, weekly_off=True)["status"] == "WO"  # weekly off kept
+    assert ev([], presence_day=pd, leave={"leave_type": "CL", "paid": 1, "half_day": 0})["status"] == "L"
+    assert ev([t(9)], presence_day=pd, override={"status": "A"})["status"] == "A"   # manual status wins
+
+
+def test_presence_day_page(tmp_path, monkeypatch):
+    from payroll import db as dbm
+    monkeypatch.setattr(dbm, "DB_PATH", str(tmp_path / "p.db"))
+    from payroll.app import create_app
+    app = create_app(start_sync=False)
+    app.config["TESTING"] = True
+    c = app.test_client()
+    with c.session_transaction() as s:
+        s["csrf"] = "t"
+    c.post("/setup", data={"username": "admin", "password": "secret123", "csrf": "t"})
+    c.post("/login", data={"username": "admin", "password": "secret123", "csrf": "t"})
+    with c.session_transaction() as s:
+        s["csrf"] = "t"
+    with dbm.tx() as conn:
+        gen = conn.execute("SELECT id FROM shifts WHERE name='General'").fetchone()[0]
+        conn.execute("INSERT INTO employees(id, device_user_id, name, shift_id, weekly_off) VALUES (7, '7', 'Ravi', ?, '6')", (gen,))
+        conn.execute("INSERT INTO employees(id, device_user_id, name, shift_id, weekly_off) VALUES (8, '8', 'Sita', ?, '6')", (gen,))
+        conn.execute("INSERT INTO punches(device_user_id, ts, source) VALUES ('7', '2026-11-12 10:15:00', 'machine')")
+
+    def statuses():
+        conn = dbm.connect()
+        emps = [dict(r) for r in conn.execute("SELECT * FROM employees")]
+        res = engine.employee_days(conn, emps, dt.date(2026, 11, 12), dt.date(2026, 11, 12), dbm.get_settings(conn), today=dt.date(2026, 12, 1))
+        return {k: v["days"][0]["status"] for k, v in res.items()}
+
+    assert statuses() == {7: "MP", 8: "A"}
+    r = c.post("/holidays?year=2026", data={"csrf": "t", "action": "presence", "pdate": "2026-11-12", "name": "Puja"}, follow_redirects=True)
+    page = r.get_data(as_text=True)
+    assert "is a presence day (Puja)" in page and "2026-11-12" in page
+    assert statuses() == {7: "P", 8: "A"}
+    assert "Presence day: Puja" in c.get("/?date=2026-11-12").get_data(as_text=True)
+    assert "presence day" in c.get("/attendance/employee/7?month=2026-11").get_data(as_text=True)
+    c.post("/holidays?year=2026", data={"csrf": "t", "delete_presence": "2026-11-12"}, follow_redirects=True)
+    assert statuses() == {7: "MP", 8: "A"}

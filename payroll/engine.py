@@ -282,7 +282,8 @@ def apply_gate_passes(work_date, complete, gate_passes, shift, paid_break=False)
 
 
 def evaluate_day(work_date, punches, shift, settings, *, sessions=None, weekly_off=False, holiday=None, leave=None,
-                 override=None, active=True, today=None, now=None, paid_break=False, multi=False, gate_passes=()):
+                 override=None, active=True, today=None, now=None, paid_break=False, multi=False, gate_passes=(),
+                 presence_day=None):
     """Return a dict describing one employee-day.
 
     Either pass `sessions` (already paired from the whole stream) or plain `punches` for this day,
@@ -297,7 +298,7 @@ def evaluate_day(work_date, punches, shift, settings, *, sessions=None, weekly_o
            "sessions": sessions, "worked_min": 0, "late_min": 0, "early_min": 0, "ot_min": 0,
            "work_credit": 0.0, "extra_credit": 0.0, "off_credit": 0.0, "off_kind": None, "flags": [], "override": False,
            "leave_type": None, "holiday": holiday["name"] if holiday else None, "suggest": None,
-           "early_short_min": 0}
+           "early_short_min": 0, "presence_day": None}
     if not active:
         return rec
     forced_status = None
@@ -405,6 +406,19 @@ def evaluate_day(work_date, punches, shift, settings, *, sessions=None, weekly_o
             rec["status"] = "-"
         else:
             rec["status"] = "A"
+        return rec
+
+    # --- Presence day: coming in is enough --------------------------------------------------------
+    # On a presence day any punch (in, out or both) is a full working day - no late / early / short-day marks and no
+    # missing-punch follow-up. Hours beyond the standard day still earn OT. A weekly off / holiday keeps its own rules.
+    if presence_day is not None and not is_off_day:
+        rec["presence_day"] = presence_day.get("name") or "Presence day"
+        rec["status"], rec["work_credit"], rec["extra_credit"] = "P", 1.0, bonus_credit
+        rec["late_min"] = rec["early_min"] = 0
+        rec["flags"] = [f for f in rec["flags"] if f != "unpaired punch"]
+        if complete:
+            set_ot(ot_base)
+            rec["ot_base_min"] = ot_base
         return rec
 
     # --- Only unpaired punches ----------------------------------------------------------------
@@ -522,7 +536,13 @@ def load_context(conn, start, end):
             wo_changes[r["employee_id"]].append(dict(r))
     except Exception:   # older database without the table
         pass
-    return {"shifts": shifts, "holidays": holidays, "leaves": leaves, "overrides": overrides, "assignments": assignments,
+    presence = {}
+    try:
+        presence = {r["pdate"]: dict(r) for r in conn.execute(
+            "SELECT * FROM presence_days WHERE pdate BETWEEN ? AND ?", (start.isoformat(), end.isoformat()))}
+    except Exception:   # older database without the table
+        pass
+    return {"presence": presence, "shifts": shifts, "holidays": holidays, "leaves": leaves, "overrides": overrides, "assignments": assignments,
             "penalties": penalties, "gates": gates, "roster": roster, "ot_grace": ot_grace_m, "wo_changes": wo_changes}
 
 
@@ -678,7 +698,7 @@ NEIGHBOUR_DAYS = 7   # days evaluated either side of the range so the sandwich r
 def employee_days(conn, employees, start, end, settings, today=None, machine_only=False):
     """Compute day records for each employee between start and end (inclusive).
     machine_only: attendance exactly as the machine data gives it - ignores manual punches, punch decisions,
-    forced statuses, leaves, late penalties and shift-roster changes (holidays still apply)."""
+    forced statuses, leaves, late penalties and shift-roster changes (holidays and presence days still apply)."""
     outer_start, outer_end = start - dt.timedelta(days=NEIGHBOUR_DAYS), end + dt.timedelta(days=NEIGHBOUR_DAYS)
     ctx = load_context(conn, outer_start, outer_end)
     if machine_only:
@@ -719,7 +739,7 @@ def employee_days(conn, employees, start, end, settings, today=None, machine_onl
                 weekly_off=is_weekly_off(d, offs_on(d), roster_e.get(ds)), holiday=ctx["holidays"].get(ds),
                 leave=ctx["leaves"][e["id"]].get(ds), override=ctx["overrides"][e["id"]].get(ds),
                 active=active, today=today, paid_break=bool(e.get("paid_break")), multi=multi,
-                gate_passes=ctx["gates"][e["id"]].get(ds, ()))
+                gate_passes=ctx["gates"][e["id"]].get(ds, ()), presence_day=ctx["presence"].get(ds))
             rec["shift"] = shift
             rec["late_penalty_min"] = ctx["penalties"][e["id"]].get(ds, 0)
             rec["late_penalty_set"] = ds in ctx["penalties"][e["id"]]

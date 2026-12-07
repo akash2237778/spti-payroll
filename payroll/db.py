@@ -152,6 +152,9 @@ CREATE TABLE IF NOT EXISTS leaves (
 CREATE TABLE IF NOT EXISTS holidays (
     id INTEGER PRIMARY KEY, hdate TEXT UNIQUE NOT NULL, name TEXT NOT NULL, paid INTEGER DEFAULT 1);
 
+CREATE TABLE IF NOT EXISTS presence_days (   -- coming in is enough: any punch (in or out) = full working day
+    pdate TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', created_by TEXT, created_at TEXT);
+
 CREATE TABLE IF NOT EXISTS adjustments (
     id INTEGER PRIMARY KEY, employee_id INTEGER NOT NULL REFERENCES employees(id),
     month TEXT NOT NULL, kind TEXT NOT NULL,   -- allowance | bonus | deduction | advance | tds
