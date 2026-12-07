@@ -1142,8 +1142,8 @@ def holidays():
             ensure_unlocked(h["hdate"])
             g.conn.execute("DELETE FROM holidays WHERE id = ?", (h["id"],))
             flash(f"Removed holiday {h['hdate']} {h['name']}", "ok")
-        elif f.get("action") == "presence":
-            pdate = f.get("pdate", "")
+        elif f.get("action") == "presence" or f.get("kind") == "presence":
+            pdate = f.get("pdate") or f.get("hdate", "")
             try:
                 dt.date.fromisoformat(pdate)
             except ValueError:
@@ -1171,15 +1171,20 @@ def holidays():
             flash(f"Added {n} national holiday(s) for {year} as paid holidays", "ok")
         else:
             ensure_unlocked(f["hdate"])
+            paid = f.get("kind", "paid" if f.get("paid") else "unpaid") == "paid"
+            if g.conn.execute("SELECT 1 FROM presence_days WHERE pdate = ?", (f["hdate"],)).fetchone():
+                g.conn.execute("DELETE FROM presence_days WHERE pdate = ?", (f["hdate"],))   # a holiday replaces it
             g.conn.execute("INSERT OR REPLACE INTO holidays(hdate, name, paid) VALUES (?,?,?)",
-                           (f["hdate"], f["name"].strip() or "Holiday", 1 if f.get("paid") else 0))
-            flash(f"{f['hdate']} marked as {'paid' if f.get('paid') else 'unpaid'} holiday: {f['name']}. Everyone's attendance recalculated.", "ok")
+                           (f["hdate"], f["name"].strip() or "Holiday", 1 if paid else 0))
+            flash(f"{f['hdate']} marked as {'paid' if paid else 'unpaid'} holiday: {f['name']}. Everyone's attendance recalculated.", "ok")
         audit("holiday_save", {k: v for k, v in f.items() if k != "csrf"})
         back = f.get("back", "")
         return redirect(back if back.startswith("/") and not back.startswith("//") else url_for("holidays", year=year))
     rows = g.conn.execute("SELECT * FROM holidays WHERE hdate LIKE ? ORDER BY hdate", (year + "%",)).fetchall()
-    pres = g.conn.execute("SELECT * FROM presence_days WHERE pdate LIKE ? ORDER BY pdate", (year + "%",)).fetchall()
-    return render_template("holidays.html", rows=rows, pres=pres, year=year, national=NATIONAL_HOLIDAYS)
+    days = [dict(h, date=h["hdate"], kind="holiday") for h in rows] + [
+        dict(p, date=p["pdate"], kind="presence") for p in
+        g.conn.execute("SELECT * FROM presence_days WHERE pdate LIKE ? ORDER BY pdate", (year + "%",))]
+    return render_template("holidays.html", days=sorted(days, key=lambda x: x["date"]), year=year, national=NATIONAL_HOLIDAYS)
 
 
 # ------------------------------------------------------------------ attendance

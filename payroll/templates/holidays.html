@@ -26,14 +26,19 @@ that date keep their weekly off.</p>
   <span class="nav-month"><a class="btn light small" href="{{ url_for('holidays', year=year|int - 1) }}" title="Previous year">&larr; {{ year|int - 1 }}</a>
   <a class="btn light small" href="{{ url_for('holidays', year=year|int + 1) }}" title="Next year">{{ year|int + 1 }} &rarr;</a></span></h1>
 <p class="muted">A <b>paid holiday</b> counts as a paid day for everyone who doesn't work (like a weekly off).
-Anyone who works on it is shown as <b>HP</b>; the hours worked on it are paid as overtime, the same as working on a weekly off (see Settings).</p>
+Anyone who works on it is shown as <b>HP</b>; the hours worked on it are paid as overtime, the same as working on a weekly off (see Settings).<br>
+On a <b>presence day</b> nobody has to work: everyone who comes and punches <b>in or out (or both)</b> gets a <b>full working day</b>,
+with no late, early-out or missing-punch marks. Anyone who doesn't punch is absent as usual (leave still applies); hours beyond
+the normal day still count as overtime; employees whose weekly off falls on that date keep their weekly off.</p>
 {% if can_edit %}
 <div class="card">
   <form method="post" class="row">{{ csrf_field() }}
     <div><label>Date</label><input type="date" name="hdate" value="{{ year }}-10-02" required></div>
-    <div class="grow"><label>Name</label><input name="name" required style="width:100%" placeholder="Gandhi Jayanti"></div>
-    <label class="chk"><input type="checkbox" name="paid" checked> Paid holiday</label>
-    <button>Add holiday</button>
+    <div><label>Type</label><select name="kind">
+      <option value="paid">Paid holiday</option><option value="unpaid">Unpaid holiday</option>
+      <option value="presence">Presence day (come &amp; punch = full day)</option></select></div>
+    <div class="grow"><label>Name / reason</label><input name="name" required style="width:100%" placeholder="Gandhi Jayanti"></div>
+    <button>Add</button>
   </form>
   <form method="post" style="margin-top:10px">{{ csrf_field() }}<input type="hidden" name="action" value="national">
     <button class="light">+ Add national holidays for {{ year }}</button>
@@ -42,10 +47,14 @@ Anyone who works on it is shown as <b>HP</b>; the hours worked on it are paid as
 </div>
 {% endif %}
 <table>
-  <tr><th>Date</th><th>Day</th><th>Name</th><th>Paid</th><th></th></tr>
-  {% for h in rows %}<tr><td>{{ h.hdate }}</td><td>{{ h.hdate|dayname }}</td><td>{{ h.name }}</td>
-    <td>{% if h.paid %}<span class="badge ok">Paid</span>{% else %}<span class="badge">Unpaid</span>{% endif %}</td>
-    <td>{% if can_edit %}<form method="post" class="inline" onsubmit="return confirm('Remove this holiday?')">{{ csrf_field() }}<input type="hidden" name="delete" value="{{ h.id }}"><button class="danger small">Delete</button></form>{% endif %}</td></tr>
-  {% else %}<tr><td colspan="5" class="muted">No holidays defined for {{ year }}.</td></tr>{% endfor %}
+  <tr><th>Date</th><th>Day</th><th>Name / reason</th><th>Type</th><th></th></tr>
+  {% for h in days %}<tr><td>{{ h.date }}</td><td>{{ h.date|dayname }}</td><td>{{ h.name }}</td>
+    <td>{% if h.kind == 'presence' %}<span class="badge ok" title="Anyone with an in or out punch gets a full working day">Presence day</span>
+        {% elif h.paid %}<span class="badge ok">Paid holiday</span>{% else %}<span class="badge">Unpaid holiday</span>{% endif %}</td>
+    <td>{% if can_edit %}<form method="post" class="inline">{{ csrf_field() }}
+      {% if h.kind == 'presence' %}<input type="hidden" name="delete_presence" value="{{ h.date }}"><button class="danger small" data-confirm="Make {{ h.date }} a normal working day again?">Remove</button>
+      {% else %}<input type="hidden" name="delete" value="{{ h.id }}"><button class="danger small" data-confirm="Remove this holiday?">Delete</button>{% endif %}
+    </form>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="5" class="muted">No holidays or presence days defined for {{ year }}.</td></tr>{% endfor %}
 </table>
 {% endblock %}

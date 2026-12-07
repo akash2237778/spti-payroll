@@ -889,11 +889,18 @@ def test_presence_day_page(tmp_path, monkeypatch):
         return {k: v["days"][0]["status"] for k, v in res.items()}
 
     assert statuses() == {7: "MP", 8: "A"}
-    r = c.post("/holidays?year=2026", data={"csrf": "t", "action": "presence", "pdate": "2026-11-12", "name": "Puja"}, follow_redirects=True)
+    r = c.post("/holidays?year=2026", data={"csrf": "t", "kind": "presence", "hdate": "2026-11-12", "name": "Puja"}, follow_redirects=True)
     page = r.get_data(as_text=True)
-    assert "is a presence day (Puja)" in page and "2026-11-12" in page
+    assert "is a presence day (Puja)" in page and "2026-11-12" in page and "Presence day</span>" in page
+    assert 'value="presence"' in page
     assert statuses() == {7: "P", 8: "A"}
     assert "Presence day: Puja" in c.get("/?date=2026-11-12").get_data(as_text=True)
     assert "presence day" in c.get("/attendance/employee/7?month=2026-11").get_data(as_text=True)
     c.post("/holidays?year=2026", data={"csrf": "t", "delete_presence": "2026-11-12"}, follow_redirects=True)
     assert statuses() == {7: "MP", 8: "A"}
+    # the same date made a paid holiday replaces the presence day
+    c.post("/holidays?year=2026", data={"csrf": "t", "action": "presence", "pdate": "2026-11-12", "name": "Puja"})
+    c.post("/holidays?year=2026", data={"csrf": "t", "kind": "unpaid", "hdate": "2026-11-12", "name": "Bandh"})
+    with dbm.tx() as conn:
+        assert conn.execute("SELECT paid FROM holidays WHERE hdate='2026-11-12'").fetchone()[0] == 0
+        assert not conn.execute("SELECT 1 FROM presence_days").fetchone()
