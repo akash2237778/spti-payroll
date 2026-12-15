@@ -14,7 +14,7 @@
     <td><select name="salary_type_{{ e.id }}">{% for k in ['monthly','daily','hourly'] %}<option {{ 'selected' if k == e.salary_type }}>{{ k }}</option>{% endfor %}</select></td>
     <td><input name="salary_rate_{{ e.id }}" type="number" step="0.01" min="0" value="{{ e.salary_rate }}" style="width:110px"></td>
     <td><input type="checkbox" name="ot_enabled_{{ e.id }}" {{ 'checked' if e.ot_enabled }}></td>
-    <td><input name="ot_multiplier_{{ e.id }}" type="number" step="0.05" value="{{ e.ot_multiplier }}" style="width:65px"></td>
+    <td><input name="ot_multiplier_{{ e.id }}" type="number" step="any" min="0" value="{{ e.ot_multiplier }}" style="width:75px"></td>
     <td><input type="checkbox" name="paid_break_{{ e.id }}" {{ 'checked' if e.paid_break }}></td>
     <td><select name="pay_mode_{{ e.id }}">{% for k, l in PAY_MODES.items() %}<option value="{{ k }}" {{ 'selected' if k == (e.pay_mode or 'bank') }}>{{ l }}</option>{% endfor %}</select></td>
     <td><input name="bank_value_{{ e.id }}" type="number" step="0.01" min="0" value="{{ e.bank_value or 0 }}" style="width:90px"></td>

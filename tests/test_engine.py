@@ -904,3 +904,8 @@ def test_presence_day_page(tmp_path, monkeypatch):
     with dbm.tx() as conn:
         assert conn.execute("SELECT paid FROM holidays WHERE hdate='2026-11-12'").fetchone()[0] == 0
         assert not conn.execute("SELECT 1 FROM presence_days").fetchone()
+
+
+def test_ot_multiplier_keeps_decimals():
+    from payroll.reports import mult_txt
+    assert mult_txt(1.125) == "1.125" and mult_txt(2.0) == "2" and mult_txt(1.3333) == "1.3333"

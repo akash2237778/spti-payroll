@@ -33,6 +33,11 @@ def num(v):
     return f"{v:g}" if v == int(v) else f"{v:.2f}".rstrip("0").rstrip(".")
 
 
+def mult_txt(v):
+    """A multiplier with all its decimals (up to 4): 1.125 stays 1.125, 2.0 shows as 2."""
+    return f"{float(v):.4f}".rstrip("0").rstrip(".")
+
+
 def calc_lines(row, settings, cur="₹"):
     """The salary calculation spelled out step by step, as (label, working, result) tuples."""
     s, p = row["summary"], row["pay"]
@@ -86,7 +91,7 @@ def calc_lines(row, settings, cur="₹"):
                       engine.fmt_min(s.get("calc_ot_min", s["ot_min"]))))
     if ed.get("ot_min"):
         lines.append(("Overtime hours (edited)", f"set by {s.get('edit_by', '')}: {s.get('edit_reason', '')}", engine.fmt_min(s["ot_min"])))
-    lines.append(("Overtime pay", f"{num(p['ot_hours'])} h × {money(p['hour_rate'], cur)} × {num(row['emp'].get('ot_multiplier') or 1)}"
+    lines.append(("Overtime pay", f"{num(p['ot_hours'])} h × {money(p['hour_rate'], cur)} × {mult_txt(row['emp'].get('ot_multiplier') or 1)}"
                   + (" (staff: overtime not paid)" if row["emp"].get("category") == "staff"
                      else "" if row["emp"].get("ot_enabled", 1) else " (not OT eligible)"), money(p["ot_pay"], cur)))
     g_parts = [f"{money(p['basic'], cur)} basic", f"{money(p['ot_pay'], cur)} OT"]
