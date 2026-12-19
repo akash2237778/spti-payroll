@@ -41,20 +41,21 @@
     {% endfor %}{% endif %}
   </div>
 </div>
+{% set has_dept = rows|map("first")|selectattr("department")|list|length > 0 %}
 <div class="scroll"><table data-find="name, ID, department or status">
-<thead>  <tr><th>ID</th><th>Name</th><th>Dept</th><th>Status</th><th>In</th><th>Out</th><th class="n">Worked</th><th class="n">Late</th><th class="n">Early out</th><th class="n">OT</th><th>Punches</th><th></th></tr></thead>
+<thead>  <tr><th>ID</th><th>Name</th>{% if has_dept %}<th>Dept</th>{% endif %}<th>Status</th><th>In</th><th>Out</th><th class="n">Worked</th><th class="n">Late</th><th class="n">Early out</th><th class="n">OT</th><th>Punches</th><th></th></tr></thead>
   {% for e, r in rows %}
   {% set gk = groups[loop.index0] %}
   {% if today_order == 'status' and (loop.first or gk != groups[loop.index0 - 1]) %}
-  <tr class="grp-head"><td colspan="12"><b>{{ gk[1] }}</b> <span class="muted">({{ group_counts[gk] }})</span></td></tr>
+  <tr class="grp-head"><td colspan="{{ 12 if has_dept else 11 }}"><b>{{ gk[1] }}</b> <span class="muted">({{ group_counts[gk] }})</span></td></tr>
   {% endif %}
   <tr>
     <td>{{ e.device_user_id }}</td><td><a href="{{ url_for('att_employee', eid=e.id, month=day.strftime('%Y-%m')) }}">{{ e.name }}</a></td>
-    <td class="small">{{ e.department }}</td>
+    {% if has_dept %}<td class="small">{{ e.department }}</td>{% endif %}
     <td>{{ day_st(r, r.override or (e.id, day) in edited) }} {% for f in r.flags %}<span class="badge warn">{{ f }}</span>{% endfor %}</td>
     <td>{{ r['in'].strftime('%H:%M') if r['in'] else '' }}</td><td>{{ r.out.strftime('%H:%M') if r.out else '' }}</td>
     <td class="n">{{ fmt_min(r.worked_min) if r.worked_min else '' }}</td>
-    <td class="n">{{ r.late_min ~ 'm' if r.late_min else '' }}</td><td class="n">{{ r.early_min ~ 'm' if r.early_min else '' }}</td>
+    <td class="n">{{ r.late_min|mins if r.late_min else '' }}</td><td class="n">{{ r.early_min|mins if r.early_min else '' }}</td>
     <td class="n">{{ fmt_min(r.ot_min) if r.ot_min else '' }}</td>
     <td class="small muted">{% for p in r.punches %}{{ p.strftime('%H:%M') }}{{ ', ' if not loop.last }}{% endfor %}</td>
     <td class="noprint"><a class="small" href="{{ url_for('att_day', eid=e.id, date=day.isoformat(), back=request.full_path) }}">edit</a></td>

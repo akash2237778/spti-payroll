@@ -41,6 +41,15 @@ def money(v):
         return v
 
 
+@app.template_filter("mins")
+def mins_filter(m):
+    """Late / early-out minutes: 16 -> '16m', 269 -> '4h 29m', 720 -> '12h'."""
+    m = int(m or 0)
+    if m < 60:
+        return f"{m}m"
+    return f"{m // 60}h {m % 60:02d}m" if m % 60 else f"{m // 60}h"
+
+
 @app.template_filter("dayname")
 def dayname(v):
     try:

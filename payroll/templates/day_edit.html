@@ -10,7 +10,7 @@
     <span class="badge {{ 'bad' if s.orphan else 'ok' }}">{{ s.start.strftime('%d %b %H:%M') }} → {{ s.end.strftime('%d %b %H:%M') if s.end else '??' }}
       {% if s.end %}({{ '%.1f'|format((s.end - s.start).total_seconds() / 3600) }} h){% endif %}</span>
   {% else %}<span class="muted">none</span>{% endfor %}
-  <div style="margin-top:6px">{{ STATUS_LABELS.get(rec.status) }} · worked {{ fmt_min(rec.worked_min) }} · late {{ rec.late_min }}m · early {{ rec.early_min }}m · OT {{ fmt_min(rec.ot_min) }}
+  <div style="margin-top:6px">{{ STATUS_LABELS.get(rec.status) }} · worked {{ fmt_min(rec.worked_min) }} · late {{ rec.late_min|mins }} · early {{ rec.early_min|mins }} · OT {{ fmt_min(rec.ot_min) }}
   {% for f in rec.flags %}<span class="badge warn">{{ f }}</span>{% endfor %}</div>
   <div class="small muted">Shift on this day: <b>{{ shift.name }}</b> {{ shift.start_time }}-{{ shift.end_time }}
     <a href="#shift-panel" onclick="document.getElementById('shift-panel').open = true">change</a>{% if typical %} · this employee usually works
@@ -79,7 +79,7 @@
     <div><label>Out</label><input type="time" name="out_time" required></div>
     <div><label>Back (blank = not back)</label><input type="time" name="in_time"></div>
     <div><label>Type</label><select name="kind"><option value="personal">Personal</option><option value="official">Official</option></select></div>
-    <div class="grow"><label>Reason / approved by</label><input name="reason" style="width:100%"></div>
+    <div class="grow"><label>Reason</label><input name="reason" style="width:100%;min-width:140px" placeholder="reason, approved by"></div>
     <button>Add gate pass</button></form>
   {% endif %}
   <h2>Force day status</h2>

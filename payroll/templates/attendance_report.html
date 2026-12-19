@@ -48,7 +48,7 @@
       <td>{{ d['in'].strftime('%H:%M') if d['in'] else '' }}</td>
       <td>{{ d.out.strftime('%H:%M') if d.out else '' }}{{ ' +1' if d.out and d.out.date() > d.date }}</td>
       <td class="n">{{ fmt_min(d.worked_min) if d.worked_min else '' }}</td>
-      <td class="n">{{ d.late_min ~ 'm' if d.late_min else '' }}</td><td class="n">{{ d.early_min ~ 'm' if d.early_min else '' }}</td>
+      <td class="n">{{ d.late_min|mins if d.late_min else '' }}</td><td class="n">{{ d.early_min|mins if d.early_min else '' }}</td>
       <td class="n">{{ fmt_min(d.ot_min) if d.ot_min else '' }}</td>
       <td class="n">{{ d.late_penalty_min ~ 'm' if d.late_penalty_min else '' }}</td>
       <td class="n">{{ fmt_min(d.early_short_min) if d.early_short_min and r.pay.salary_type != 'hourly' else '' }}</td>

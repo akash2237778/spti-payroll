@@ -17,7 +17,7 @@
   {% if hol %}<span class="small muted">Holidays: {% for k, h in hol.items() %}{{ k[8:] }} {{ h.name }}{{ ' (unpaid)' if not h.paid }}{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}
 </form>
 {% endif %}
-{{ legend() }}
+{{ legend() }}<div class="small muted">A small letter by a day = worked a different shift that day (first letter of the shift, e.g. N = Night).</div>
 <div class="scroll" style="margin-top:8px"><table class="muster" data-find="name or ID">
 <thead>  <tr><th class="name">Employee</th>
     {% for d in dates %}<th class="{{ 'sun' if d.weekday()==6 or d.isoformat() in hol }}" title="{{ hol[d.isoformat()].name if d.isoformat() in hol else '' }}">{{ d.day }}<br><span class="muted">{{ d.strftime('%a')[:2] }}</span></th>{% endfor %}
