@@ -5,80 +5,111 @@
 <h1>Settings {% if is_admin %}<a class="btn light small" href="{{ url_for('audit_view') }}">Audit log</a>{% endif %}
   {% if is_admin %}<a class="btn light small" href="{{ url_for('backup') }}">Download database backup</a>{% endif %}</h1>
 {% if is_admin %}
-<form method="post">{{ csrf_field() }}<input type="hidden" name="action" value="settings">
+<form method="post" id="settings-form">{{ csrf_field() }}<input type="hidden" name="action" value="settings">
 <div class="card"><h2>Company</h2><div class="form-grid">
-  <div><label>Company name</label><input name="company_name" value="{{ s.company_name }}"></div>
-  <div><label>Address (on payslip)</label><input name="company_address" value="{{ s.company_address }}"></div>
-  <div><label>Currency symbol</label><input name="currency" value="{{ s.currency }}"></div>
-  <div><label>Auto-sync device every (minutes, 0 = off)</label><input type="number" name="auto_sync_minutes" value="{{ s.auto_sync_minutes }}"></div>
+  <div><label>Company name</label><input name="company_name" value="{{ s.company_name }}" required></div>
+  <div class="wide"><label>Address (on payslip)</label><input name="company_address" value="{{ s.company_address }}"></div>
+  <div><label>Currency symbol</label><input name="currency" value="{{ s.currency }}" maxlength="4"></div>
+  <div><label>Auto-sync device every (min, 0 = off)</label><input type="number" min="0" step="1" name="auto_sync_minutes" value="{{ s.auto_sync_minutes }}"></div>
 </div></div>
+
 <div class="card"><h2>Attendance rules</h2><div class="form-grid">
-  <div><label>Hours calculation</label><select name="calc_mode">
+  <div class="wide"><label>Hours calculation</label><select name="calc_mode">
     <option value="first_last" {{ 'selected' if s.calc_mode=='first_last' }}>First in → last out (recommended)</option>
     <option value="pairs" {{ 'selected' if s.calc_mode=='pairs' }}>Sum of in/out pairs (lunch punched)</option></select></div>
-  <div><label>Missing punch (single punch) counts as</label><select name="missing_punch_policy">
+  <div><label>Missing punch counts as</label><select name="missing_punch_policy">
     {% for k, l in [('absent','Absent until fixed'),('half','Half day until fixed'),('full','Full day')] %}<option value="{{ k }}" {{ 'selected' if s.missing_punch_policy==k }}>{{ l }}</option>{% endfor %}</select></div>
-  <div><label>Ignore repeat punches within (seconds)</label><input type="number" name="dedup_seconds" value="{{ s.dedup_seconds }}"></div>
-  <div><label>Late marks per ½-day deduction (0 = off)</label><input type="number" name="late_marks_per_halfday" value="{{ s.late_marks_per_halfday }}"></div>
-  <div><label>Work on weekly off / holiday is paid as</label><select name="wo_work_mode">
+  <div class="wide"><label>Work on weekly off / holiday is paid as</label><select name="wo_work_mode">
     <option value="extra_day" {{ 'selected' if s.wo_work_mode=='extra_day' }}>Extra day's wage (+OT beyond shift)</option>
     <option value="ot" {{ 'selected' if s.wo_work_mode=='ot' }}>All hours as overtime</option></select></div>
-  <div><label>Longest continuous duty to pair as one shift (hours)</label><input type="number" name="max_duty_hours" value="{{ s.max_duty_hours }}"></div>
-  <div><label>Flag shifts longer than (hours) for review</label><input type="number" name="long_duty_flag_hours" value="{{ s.long_duty_flag_hours }}"></div>
-  <div><label>Long duty (e.g. 24 h) is paid as</label><select name="long_duty_mode">
+  <div><label>Ignore repeat punches within (sec)</label><input type="number" min="0" step="1" name="dedup_seconds" value="{{ s.dedup_seconds }}"></div>
+  <div><label>Late marks per ½-day cut (0 = off)</label><input type="number" min="0" step="1" name="late_marks_per_halfday" value="{{ s.late_marks_per_halfday }}"></div>
+  <div><label>Longest duty paired as one shift (h)</label><input type="number" min="1" step="any" name="max_duty_hours" value="{{ s.max_duty_hours }}"></div>
+  <div><label>Flag duties longer than (h)</label><input type="number" min="1" step="any" name="long_duty_flag_hours" value="{{ s.long_duty_flag_hours }}"></div>
+  <div class="wide"><label>Long duty (e.g. 24 h) is paid as</label><select name="long_duty_mode">
     <option value="ot" {{ 'selected' if s.long_duty_mode=='ot' }}>1 day + overtime for extra hours</option>
     <option value="double" {{ 'selected' if s.long_duty_mode=='double' }}>2 days (+ OT beyond two shifts)</option></select></div>
-  <div><label>&nbsp;</label>
-    <label class="chk"><input type="checkbox" name="sandwich_rule" {{ 'checked' if s.sandwich_rule=='1' }}> Sandwich rule: Sunday / holiday not paid when the working days on both sides are off (e.g. Saturday and Monday absent)</label>
-    <label class="chk"><input type="checkbox" name="sandwich_paid_leave" {{ 'checked' if s.sandwich_paid_leave=='1' }}> …also when those days are paid leave</label></div>
+</div>
+<div class="chk-list">
+  <label class="chk"><input type="checkbox" name="sandwich_rule" id="sandwich_rule" {{ 'checked' if s.sandwich_rule=='1' }}>
+    <span><b>Sandwich rule</b>: a Sunday / holiday is not paid when the working days on both sides are off (e.g. Saturday and Monday absent)</span></label>
+  <label class="chk chk-sub"><input type="checkbox" name="sandwich_paid_leave" id="sandwich_paid_leave" {{ 'checked' if s.sandwich_paid_leave=='1' }}>
+    <span>…also when those days are paid leave</span></label>
 </div></div>
+
 <div class="card"><h2>Short days (by hours worked)</h2>
   <p class="small muted" style="margin-top:0">Uses each shift's <b>full day</b> and <b>half day</b> hours (Shifts page; General: full day from 6 h, half day from 4 h, standard 8 h):
   <b>6 h – 8 h</b> worked = full day, the hours short of 8 h are taken off that month's overtime (never below zero, never from salary, not for hourly staff);
   <b>4 h – 6 h</b> = half day, the time worked beyond 4 h is paid as overtime; under 4 h = absent.
   Example: 09:00–16:00 (6:30) = full day, 1:30 less OT; 09:00–14:00 (4:30) = half day + 0:30 OT.</p>
-  <label class="chk"><input type="checkbox" name="short_day_rule" {{ 'checked' if s.get('short_day_rule', '1') == '1' }}> Apply this rule</label>
+  <label class="chk"><input type="checkbox" name="short_day_rule" {{ 'checked' if s.get('short_day_rule', '1') == '1' }}> <span>Apply this rule</span></label>
 </div>
+
 <div class="card"><h2>Late-comer penalty — suggested minutes</h2>
   <p class="small muted" style="margin-top:0">The penalty is <b>chosen day by day on each employee's sheet</b> (Attendance → employee → "Late penalty" column).
   Only days you penalize reduce that employee's overtime; OT never goes below zero and salary is never cut.
   These two numbers only pre-fill the suggested minutes. Example: 30 + 1 × minutes late → 40 min late suggests 70 min.</p>
   <div class="form-grid">
-  <div><label>Fixed OT minutes per late day</label><input type="number" min="0" name="late_penalty_per_mark_min" value="{{ s.late_penalty_per_mark_min }}"></div>
-  <div><label>Plus × minutes late (0 = ignore, 1 = same, 2 = double)</label><input type="number" min="0" step="0.25" name="late_penalty_factor" value="{{ s.late_penalty_factor }}"></div>
+  <div><label>Fixed OT minutes per late day</label><input type="number" min="0" step="1" name="late_penalty_per_mark_min" value="{{ s.late_penalty_per_mark_min }}"></div>
+  <div><label>Plus × minutes late (0 = ignore)</label><input type="number" min="0" step="any" name="late_penalty_factor" value="{{ s.late_penalty_factor }}" title="0 = ignore, 1 = same, 2 = double"></div>
 </div></div>
+
 <div class="card"><h2>Salary rules</h2><div class="form-grid">
-  <div><label>Monthly salary per-day divisor</label><select name="month_days_mode">
+  <div class="wide"><label>Monthly salary per-day divisor</label><select name="month_days_mode" id="month_days_mode">
     <option value="calendar" {{ 'selected' if s.month_days_mode=='calendar' }}>Days in the month (28–31)</option>
     <option value="fixed" {{ 'selected' if s.month_days_mode=='fixed' }}>Fixed number of days</option></select></div>
-  <div><label>Fixed days (if fixed)</label><input type="number" name="fixed_month_days" value="{{ s.fixed_month_days }}"></div>
-  <div><label>&nbsp;</label>
-    <label class="chk"><input type="checkbox" name="weekly_off_paid_monthly" {{ 'checked' if s.weekly_off_paid_monthly=='1' }}> Weekly off paid for monthly staff</label>
-    <label class="chk"><input type="checkbox" name="weekly_off_paid_daily" {{ 'checked' if s.weekly_off_paid_daily=='1' }}> Weekly off paid for daily-wage staff</label></div>
+  <div><label>Fixed days</label><input type="number" min="1" max="31" step="1" name="fixed_month_days" id="fixed_month_days" value="{{ s.fixed_month_days }}"></div>
+</div>
+<div class="chk-list">
+  <label class="chk"><input type="checkbox" name="weekly_off_paid_monthly" {{ 'checked' if s.weekly_off_paid_monthly=='1' }}> <span>Weekly off is paid for <b>monthly</b> staff</span></label>
+  <label class="chk"><input type="checkbox" name="weekly_off_paid_daily" {{ 'checked' if s.weekly_off_paid_daily=='1' }}> <span>Weekly off is paid for <b>daily-wage</b> staff</span></label>
 </div></div>
+
 <div class="card"><h2>Statutory</h2>
-  <p class="small muted" style="margin-top:0"><b>ESI (ESIC):</b> wages u/s 2(88) of the Code on Social Security, 2020 (applied by ESIC from 21 Nov 2025):
+  <h3>ESI (ESIC)</h3>
+  <p class="small muted" style="margin-top:0">Deducted only for employees with <b>ESI ticked</b> on their profile.
+  ESI wages u/s 2(88) of the Code on Social Security, 2020 (applied by ESIC from 21 Nov 2025):
   gross pay minus overtime allowance, with excluded items above half of total pay added back. Covered if ESI wages are within the ceiling,
   decided per contribution period (Apr–Sep, Oct–Mar); once covered, contributions continue to the end of the period. Each share is rounded up to
   the next rupee; no employee share when the average daily wage is at or below the low-wage limit (the employer still pays).
   An establishment with 10 or more employees must cover every eligible employee.</p>
   <div class="form-grid">
-  <div><label>ESI applies to</label><p class="small" style="margin:4px 0">Only employees with <b>ESI ticked</b> on their profile. Unticked = no ESI deducted.</p></div>
-  <div><label>Employee ESI %</label><input name="esi_rate" value="{{ s.esi_rate }}"></div>
-  <div><label>Employer ESI %</label><input name="esi_employer_rate" value="{{ s.get('esi_employer_rate', '3.25') }}"></div>
-  <div><label>ESI wage ceiling ({{ cur }})</label><input name="esi_gross_ceiling" value="{{ s.esi_gross_ceiling }}"></div>
-  <div><label>Legal minimum wage per month ({{ cur }}) - starting salary in the ESI calculator</label><input name="min_wage_monthly" inputmode="decimal" value="{{ s.get('min_wage_monthly', '') }}" placeholder="e.g. state rate for unskilled"></div>
-  <div><label>Ceiling, person with disability ({{ cur }})</label><input name="esi_disabled_ceiling" value="{{ s.get('esi_disabled_ceiling', '25000') }}"></div>
-  <div><label>No employee share if avg daily wage ≤ ({{ cur }})</label><input name="esi_low_wage_daily" value="{{ s.get('esi_low_wage_daily', '176') }}"></div>
-  <div style="grid-column:1 / -1"><label class="chk"><input type="checkbox" name="salary_components" {{ 'checked' if s.get('salary_components') == '1' }}>
-    <b>Salary components</b>: split salaries into Basic + DA / HRA / Conveyance / Other allowance. ESI wages then leave out HRA and conveyance
+  <div><label>Employee ESI %</label><input type="number" min="0" max="100" step="any" name="esi_rate" value="{{ s.esi_rate }}"></div>
+  <div><label>Employer ESI %</label><input type="number" min="0" max="100" step="any" name="esi_employer_rate" value="{{ s.get('esi_employer_rate', '3.25') }}"></div>
+  <div><label>ESI wage ceiling ({{ cur }})</label><input type="number" min="0" step="any" name="esi_gross_ceiling" value="{{ s.esi_gross_ceiling }}"></div>
+  <div><label>Ceiling, person with disability ({{ cur }})</label><input type="number" min="0" step="any" name="esi_disabled_ceiling" value="{{ s.get('esi_disabled_ceiling', '25000') }}"></div>
+  <div><label>No employee share if avg daily wage ≤ ({{ cur }})</label><input type="number" min="0" step="any" name="esi_low_wage_daily" value="{{ s.get('esi_low_wage_daily', '176') }}"></div>
+  <div><label>Legal minimum wage / month ({{ cur }})</label><input type="number" min="0" step="any" name="min_wage_monthly" value="{{ s.get('min_wage_monthly', '') }}" placeholder="state rate, unskilled" title="Starting salary in the ESI calculator"></div>
+  </div>
+  <h3>PF</h3>
+  <div class="form-grid">
+  <div><label>Employee PF %</label><input type="number" min="0" max="100" step="any" name="pf_rate" value="{{ s.pf_rate }}"></div>
+  <div><label>PF wage ceiling ({{ cur }})</label><input type="number" min="0" step="any" name="pf_wage_ceiling" value="{{ s.pf_wage_ceiling }}"></div>
+  </div>
+  <h3>Salary components</h3>
+  <div class="chk-list" style="margin-top:0">
+  <label class="chk"><input type="checkbox" name="salary_components" {{ 'checked' if s.get('salary_components') == '1' }}>
+    <span>Split salaries into Basic + DA / HRA / Conveyance / Other allowance. ESI wages then leave out HRA and conveyance
     (with overtime, at most half of pay, as the Code requires) and PF is on Basic + DA. Overtime and pay stay on the full salary.
-    Employees without a split are unaffected.</label></div>
-  <div><label>Employee PF %</label><input name="pf_rate" value="{{ s.pf_rate }}"></div>
-  <div><label>PF wage ceiling ({{ cur }})</label><input name="pf_wage_ceiling" value="{{ s.pf_wage_ceiling }}"></div>
-</div></div>
-{% if is_admin %}<button>Save settings</button>{% endif %}
+    Employees without a split are unaffected.</span></label>
+  </div>
+</div>
+<div class="savebar"><button>Save settings</button><span class="small muted" id="unsaved" hidden>You have unsaved changes</span></div>
 </form>
+<script>
+(function () {
+  var f = document.getElementById('settings-form'), note = document.getElementById('unsaved');
+  var sw = document.getElementById('sandwich_rule'), spl = document.getElementById('sandwich_paid_leave');
+  var mdm = document.getElementById('month_days_mode'), fmd = document.getElementById('fixed_month_days');
+  function sync() { spl.disabled = !sw.checked; fmd.disabled = mdm.value !== 'fixed'; }
+  sw.addEventListener('change', sync); mdm.addEventListener('change', sync); sync();
+  var dirty = false;
+  f.addEventListener('input', function () { dirty = true; note.hidden = false; });
+  f.addEventListener('change', function () { dirty = true; note.hidden = false; });
+  f.addEventListener('submit', function () { dirty = false; spl.disabled = false; fmd.disabled = false; });
+  window.addEventListener('beforeunload', function (e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+})();
+</script>
 {% endif %}
 <div class="row" style="align-items:flex-start;margin-top:14px">
 {% if is_admin %}<div class="card grow"><h2>Users &amp; roles</h2>
@@ -89,18 +120,18 @@
     <tr><th>User</th><th>Role</th><th>Created</th>{% if is_admin %}<th>Reset password</th><th></th>{% endif %}</tr>
     {% for u in users %}<tr><td>{{ u.username }}{{ ' (you)' if u.id == user.id }}</td>
     <td>{% if is_admin %}<form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="set_role"><input type="hidden" name="uid" value="{{ u.id }}">
-        <select name="role" onchange="this.form.submit()">{% for k, label in ROLES.items() %}<option value="{{ k }}" {{ 'selected' if k == u.role }}>{{ label }}</option>{% endfor %}</select></form>
+        <select name="role" aria-label="Role of {{ u.username }}" data-was="{{ u.role }}" onchange="if (confirm('Change the role of {{ u.username }} to ' + this.options[this.selectedIndex].text + '?{{ ' You will lose access to Settings and salaries if you are no longer Admin.' if u.id == user.id }}')) this.form.submit(); else this.value = this.dataset.was">{% for k, label in ROLES.items() %}<option value="{{ k }}" {{ 'selected' if k == u.role }}>{{ label }}</option>{% endfor %}</select></form>
       {% else %}{{ ROLES.get(u.role, u.role) }}{% endif %}</td>
-    <td class="small muted">{{ u.created_at }}</td>
+    <td class="small muted nw" title="{{ u.created_at }}">{{ (u.created_at or '')[:10] }}</td>
     {% if is_admin %}
-    <td><form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="reset_password"><input type="hidden" name="uid" value="{{ u.id }}">
-      <input type="password" name="password" placeholder="new password" size="12" required><button class="light small">Set</button></form></td>
+    <td class="nw"><form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="reset_password"><input type="hidden" name="uid" value="{{ u.id }}">
+      <input type="password" name="password" placeholder="new password" size="12" minlength="6" autocomplete="new-password" aria-label="New password for {{ u.username }}" required><button class="light small">Set</button></form></td>
     <td>{% if u.id != user.id %}<form method="post" class="inline" onsubmit="return confirm('Delete user {{ u.username }}?')">{{ csrf_field() }}<input type="hidden" name="action" value="delete_user"><input type="hidden" name="uid" value="{{ u.id }}"><button class="danger small">Delete</button></form>{% endif %}</td>
     {% endif %}</tr>{% endfor %}
   </table>
   {% if is_admin %}
   <form method="post" class="row" style="margin-top:10px">{{ csrf_field() }}<input type="hidden" name="action" value="add_user">
-    <div><label>Username</label><input name="username" required></div><div><label>Password</label><input type="password" name="password" required></div>
+    <div><label>Username</label><input name="username" required autocomplete="off" autocapitalize="none"></div><div><label>Password</label><input type="password" name="password" minlength="6" autocomplete="new-password" required></div>
     <div><label>Role</label><select name="role">{% for k, label in ROLES.items() %}<option value="{{ k }}" {{ 'selected' if k == 'hr' }}>{{ label }}</option>{% endfor %}</select></div>
     <button>Add user</button></form>{% endif %}
 </div>
@@ -110,13 +141,13 @@
     No salary or bank data is shared. Paste the token into ToolTrack &gt; Admin &gt; Payroll link.</p>
   {% if settings.shopfloor_token %}<p><b>Token:</b> <code style="user-select:all">{{ settings.shopfloor_token }}</code></p>{% else %}<p>Not switched on.</p>{% endif %}
   <form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="shopfloor_token">
-    <button>{{ 'Make a new token' if settings.shopfloor_token else 'Switch on' }}</button></form>
-  {% if settings.shopfloor_token %}<form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="shopfloor_token"><input type="hidden" name="off" value="1"><button class="danger small">Switch off</button></form>{% endif %}
+    <button {% if settings.shopfloor_token %}data-confirm="Make a new token? ToolTrack stops reading attendance until the new token is pasted into ToolTrack &gt; Admin."{% endif %}>{{ 'Make a new token' if settings.shopfloor_token else 'Switch on' }}</button></form>
+  {% if settings.shopfloor_token %}<form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="shopfloor_token"><input type="hidden" name="off" value="1"><button class="danger small" data-confirm="Switch off the shop-floor link? ToolTrack will stop showing attendance.">Switch off</button></form>{% endif %}
 </div>{% endif %}
 <div class="card grow"><h2>Change my password</h2>
   <form method="post" action="{{ url_for('change_password') }}">{{ csrf_field() }}
-    <label>Current password</label><input type="password" name="old" required>
-    <label>New password</label><input type="password" name="new" required>
+    <label>Current password</label><input type="password" name="old" autocomplete="current-password" required style="width:100%">
+    <label>New password</label><input type="password" name="new" autocomplete="new-password" minlength="6" required style="width:100%">
     <p><button>Change password</button></p></form>
 </div>
 </div>

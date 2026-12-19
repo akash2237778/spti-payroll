@@ -2495,6 +2495,25 @@ def export_punches():
 
 # ------------------------------------------------------------------ settings / users / audit
 
+# Number settings: (lowest, highest, may be blank)
+SETTINGS_NUMBERS = {
+    "fixed_month_days": (1, 31, False), "late_marks_per_halfday": (0, 100, False), "dedup_seconds": (0, 3600, False),
+    "pf_rate": (0, 100, False), "pf_wage_ceiling": (0, 10**7, False), "esi_rate": (0, 100, False),
+    "esi_gross_ceiling": (0, 10**7, False), "min_wage_monthly": (0, 10**7, True), "esi_employer_rate": (0, 100, False),
+    "esi_disabled_ceiling": (0, 10**7, False), "esi_low_wage_daily": (0, 10**6, False), "auto_sync_minutes": (0, 1440, False),
+    "max_duty_hours": (1, 72, False), "long_duty_flag_hours": (1, 72, False), "late_penalty_per_mark_min": (0, 1440, False),
+    "late_penalty_factor": (0, 100, False),
+}
+SETTINGS_LABELS = {
+    "fixed_month_days": "Fixed days", "late_marks_per_halfday": "Late marks per ½-day cut", "dedup_seconds": "Ignore repeat punches",
+    "pf_rate": "Employee PF %", "pf_wage_ceiling": "PF wage ceiling", "esi_rate": "Employee ESI %", "esi_gross_ceiling": "ESI wage ceiling",
+    "min_wage_monthly": "Legal minimum wage", "esi_employer_rate": "Employer ESI %", "esi_disabled_ceiling": "ESI ceiling, disability",
+    "esi_low_wage_daily": "ESI low-wage limit", "auto_sync_minutes": "Auto-sync minutes", "max_duty_hours": "Longest duty",
+    "long_duty_flag_hours": "Flag duties longer than", "late_penalty_per_mark_min": "Fixed OT minutes per late day",
+    "late_penalty_factor": "Plus × minutes late",
+}
+
+
 @app.route("/settings", methods=["GET", "POST"])
 def settings_view():
     if request.method == "POST":
@@ -2502,14 +2521,31 @@ def settings_view():
         f = request.form
         act = f.get("action")
         if act == "settings":
+            bad = []
             for k in db.DEFAULT_SETTINGS:
                 if k in f:
-                    g.conn.execute("INSERT OR REPLACE INTO settings(key, value) VALUES (?,?)", (k, f[k].strip()))
+                    v = f[k].strip()
+                    if k in SETTINGS_NUMBERS:      # a mistyped number would break every calculation: keep the old value
+                        lo, hi, blank_ok = SETTINGS_NUMBERS[k]
+                        try:
+                            ok = (v == "" and blank_ok) or (lo <= float(v) <= hi)
+                        except ValueError:
+                            ok = False
+                        if not ok:
+                            bad.append(f"{SETTINGS_LABELS.get(k, k)} ('{v}')")
+                            continue
+                    if k == "company_name" and not v:
+                        bad.append("Company name (empty)")
+                        continue
+                    g.conn.execute("INSERT OR REPLACE INTO settings(key, value) VALUES (?,?)", (k, v))
             for k in ("weekly_off_paid_monthly", "weekly_off_paid_daily", "sandwich_rule", "sandwich_paid_leave", "short_day_rule",
                       "salary_components"):
                 g.conn.execute("INSERT OR REPLACE INTO settings(key, value) VALUES (?,?)", (k, "1" if f.get(k) else "0"))
             audit("settings_save", {k: f[k] for k in f if k != "csrf"})
-            flash("Settings saved", "ok")
+            if bad:
+                flash("Saved, except these (not a valid number - old value kept): " + "; ".join(bad), "error")
+            else:
+                flash("Settings saved", "ok")
         elif act == "shopfloor_token":
             g.conn.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('shopfloor_token', ?)",
                            ("" if f.get("off") else secrets.token_urlsafe(24),))

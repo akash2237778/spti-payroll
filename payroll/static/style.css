@@ -454,3 +454,20 @@ td .badge { white-space: nowrap; }
 .stats.money { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .stats.money .stat b { font-size: 19px; white-space: nowrap; }
 h1 button, h1 .btn { font-weight: 500; }
+
+/* Settings page */
+.form-grid { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+.form-grid > div { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; }
+.form-grid > .wide { grid-column: span 2; }
+.chk-list { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.chk-list .chk { display: flex; align-items: flex-start; margin: 0; line-height: 1.4; }
+.chk-list .chk input { margin-top: 2px; flex: none; }
+.chk-list .chk.chk-sub { margin-left: 26px; }
+.chk-list .chk input:disabled + span { color: var(--muted); }
+.card h3 { font-size: 14px; margin: 14px 0 6px; }
+.card h2 + h3 { margin-top: 4px; }
+.savebar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 12px; margin: 0 -4px;
+  padding: 10px 4px; background: var(--bg, #f4f6f9); border-top: 1px solid var(--line); }
+@media (max-width: 700px) { .form-grid > .wide { grid-column: 1 / -1; } }
+@media print { .savebar { display: none; } }
+input:disabled, select:disabled, textarea:disabled { background: #eef1f4; color: var(--muted); cursor: not-allowed; }

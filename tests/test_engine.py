@@ -909,3 +909,25 @@ def test_presence_day_page(tmp_path, monkeypatch):
 def test_ot_multiplier_keeps_decimals():
     from payroll.reports import mult_txt
     assert mult_txt(1.125) == "1.125" and mult_txt(2.0) == "2" and mult_txt(1.3333) == "1.3333"
+
+
+def test_settings_rejects_bad_numbers(tmp_path, monkeypatch):
+    from payroll import db as dbm
+    monkeypatch.setattr(dbm, "DB_PATH", str(tmp_path / "s.db"))
+    from payroll.app import create_app
+    app = create_app(start_sync=False)
+    app.config["TESTING"] = True
+    c = app.test_client()
+    with c.session_transaction() as s:
+        s["csrf"] = "t"
+    c.post("/setup", data={"username": "admin", "password": "secret123", "csrf": "t"})
+    c.post("/login", data={"username": "admin", "password": "secret123", "csrf": "t"})
+    with c.session_transaction() as s:
+        s["csrf"] = "t"
+    r = c.post("/settings", data={"csrf": "t", "action": "settings", "company_name": "SPTI", "esi_rate": "abc",
+                                  "pf_rate": "12.5", "fixed_month_days": "45", "min_wage_monthly": ""}, follow_redirects=True)
+    page = r.get_data(as_text=True)
+    assert "Employee ESI %" in page and "Fixed days" in page and "old value kept" in page
+    st = dbm.get_settings(dbm.connect())
+    assert st["esi_rate"] == "0.75" and st["pf_rate"] == "12.5" and st["fixed_month_days"] == "30" and st["min_wage_monthly"] == ""
+    assert "savebar" in c.get("/settings").get_data(as_text=True)
