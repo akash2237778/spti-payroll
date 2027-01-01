@@ -20,8 +20,9 @@
   {% endif %}
 </div>
 <p class="small muted noprint">Click <b>✎</b> on a row to edit it right here; <b>Save</b> applies immediately. Use the name link for the full profile ({{ 'bank, PF/ESI, ' if can_pay }}weekly off, shift history).</p>
-<div class="scroll"><table class="emp-list" data-find="name, ID, department or shift">
-  <tr><th></th><th>Device ID</th><th>Name</th><th>Department</th><th>Designation</th><th>Shift</th>{% if can_pay %}<th>Salary</th><th class="n">Rate</th>{% endif %}<th>Weekly off</th>{% if can_pay %}<th>OT</th>{% endif %}<th>Lunch</th>{% if can_pay %}<th>PF/ESI</th>{% endif %}<th>Joined</th><th>Last punch</th><th>Status</th></tr>
+{% set has_dept = rows|selectattr("department")|list|length + rows|selectattr("designation")|list|length > 0 %}
+<div class="scroll"><table class="emp-list{{ '' if has_dept else ' no-dept' }}" data-sort data-find="name, ID, department or shift">
+  <tr><th></th><th>Device ID</th><th>Name</th><th class="c-dept">Department / role</th><th>Shift</th>{% if can_pay %}<th>Salary</th><th class="n">Rate</th>{% endif %}<th>Weekly off</th>{% if can_pay %}<th>OT</th>{% endif %}<th>Lunch</th>{% if can_pay %}<th>PF/ESI</th>{% endif %}<th>Joined</th><th>Last punch</th><th>Status</th></tr>
   {% for e in rows %}{% set fid = 'q' ~ e.id %}
   <tr id="emp-{{ e.id }}" class="qrow">
     <td style="white-space:nowrap">{% if can_edit %}
@@ -31,8 +32,9 @@
       <button type="button" class="light small edit" onclick="qedit(this, false)" title="Cancel - close without saving" aria-label="Cancel edit">✕</button>{% endif %}</td>
     <td>{{ e.device_user_id }}</td>
     <td><a class="view" href="{{ url_for('employee_edit', eid=e.id) }}">{{ e.name }}</a>{% if e.category == 'staff' %} <span class="badge view">Staff</span>{% endif %}<input class="edit" form="{{ fid }}" name="name" value="{{ e.name }}" size="12"></td>
-    <td><span class="view">{{ e.department }}</span><input class="edit" form="{{ fid }}" name="department" value="{{ e.department }}" size="9"></td>
-    <td><span class="view">{{ e.designation }}</span><input class="edit" form="{{ fid }}" name="designation" value="{{ e.designation }}" size="9"></td>
+    <td class="c-dept"><span class="view">{{ e.department or '' }}{% if e.department and e.designation %} · {% endif %}<span class="muted">{{ e.designation or '' }}</span>{% if not e.department and not e.designation %}<span class="muted">—</span>{% endif %}</span>
+      <input class="edit" form="{{ fid }}" name="department" value="{{ e.department }}" size="9" placeholder="department" aria-label="Department">
+      <input class="edit" form="{{ fid }}" name="designation" value="{{ e.designation }}" size="9" placeholder="role" aria-label="Designation"></td>
     <td><span class="view">{{ e.shift_name or '-' }} {% if can_edit %}<a class="small" href="{{ url_for('employee_edit', eid=e.id) }}#shift-panel">roster</a>{% endif %}</span>
       <select class="edit" form="{{ fid }}" name="shift_id">{% for s in shifts %}<option value="{{ s.id }}" {{ 'selected' if s.id == e.shift_id }}>{{ s.name }}</option>{% endfor %}</select></td>
     {% if can_pay %}
@@ -53,12 +55,14 @@
       {% if e.multi_punch %}<span class="badge view" title="Multiple in/out a day">multi in/out</span>{% endif %}
       <label class="chk edit"><input type="checkbox" form="{{ fid }}" name="multi_punch" {{ 'checked' if e.multi_punch }}> multi in/out</label></td>
     {% if can_pay %}<td>{{ 'PF ' if e.pf_enabled }}{{ 'ESI' if e.esi_enabled }}</td>{% endif %}
-    <td class="small">{{ e.join_date or '' }}</td><td class="small">{{ last.get(e.device_user_id, '') }}</td>
+    {% set lp = last.get(e.device_user_id, '') %}
+    <td class="small nw" data-v="{{ e.join_date or '' }}">{{ (e.join_date or '')[:10] }}</td>
+    <td class="small nw" data-v="{{ lp }}" title="{{ lp }}">{% if e.active and lp|stale %}<span class="badge warn" title="No punch for more than 7 days">{{ lp|ago if lp else 'never' }}</span>{% else %}{{ lp|ago }}{% endif %}</td>
     <td><span class="view">{% if e.active %}<span class="badge ok">active</span>{% else %}<span class="badge">inactive</span>{% endif %}</span>
       <label class="chk edit"><input type="checkbox" form="{{ fid }}" name="active" {{ 'checked' if e.active }}> active</label></td>
   </tr>
   {% endfor %}
 </table></div>
-<style>.qrow .edit { display: none; } .qrow.editing .edit { display: inline-block; } .qrow.editing .view { display: none; } .qrow.editing td { background: #fffbea; }</style>
+<style>.emp-list.no-dept .c-dept { display: none; } .emp-list.no-dept .qrow.editing .c-dept { display: table-cell; } .qrow .edit { display: none; } .qrow.editing .edit { display: inline-block; } .qrow.editing .view { display: none; } .qrow.editing td { background: #fffbea; }</style>
 <script>function qedit(btn, on) { btn.closest('tr').classList.toggle('editing', on); if (on) btn.closest('tr').querySelector('input[name=name]').focus(); }</script>
 {% endblock %}

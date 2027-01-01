@@ -27,7 +27,7 @@
   </div>
 </div>
 <div class="card">
-  <h2 style="margin-top:0">{{ settings.company_name }} · Bank salary transfers · {{ month }}</h2>
+  <h2 style="margin-top:0">{{ settings.company_name }} · Bank salary transfers · {{ month|monthname }}</h2>
   <div class="scroll" style="max-height:none;border:0"><table>
     <thead><tr><th class="noprint"><input type="checkbox" title="Tick all not yet paid"
           onclick="document.querySelectorAll('input.bsel').forEach(function (c) { if (!c.dataset.paid || !this.checked) c.checked = this.checked; }, this)"></th>

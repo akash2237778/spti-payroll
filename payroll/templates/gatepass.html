@@ -10,7 +10,7 @@ worked hours. <b>Official</b>: counts as working time, even if they did not punc
 {% if can_edit and not locked %}
 <form method="post" class="card noprint">{{ csrf_field() }}
   <div class="form-grid">
-    <div><label>Employee</label><select name="employee_id" required>{% for e in emps %}<option value="{{ e.id }}">{{ e.name }} (#{{ e.device_user_id }})</option>{% endfor %}</select></div>
+    <div><label>Employee</label><select name="employee_id" required data-combo="Type a name or ID…"><option value="">Choose employee…</option>{% for e in emps %}<option value="{{ e.id }}">{{ e.name }} (#{{ e.device_user_id }})</option>{% endfor %}</select></div>
     <div><label>Date</label><input type="date" name="work_date" value="{{ today if today[:7] == month else month ~ '-01' }}" required></div>
     <div><label>Went out at</label><input type="time" name="out_time" required></div>
     <div><label>Back at (blank = did not return)</label><input type="time" name="in_time"></div>

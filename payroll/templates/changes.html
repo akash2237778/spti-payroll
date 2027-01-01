@@ -26,7 +26,7 @@ and what is <b>used now</b>. <b>Undo</b> removes a change so the machine's data 
   {% for mo, n in other_wait %}<a href="{{ url_for('changes_view', month=mo, pending=1) }}">{{ mo|mon }} ({{ n }})</a>{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
 <form class="toolbar noprint" method="get">
   <input type="hidden" name="month" value="{{ month }}">
-  <select name="eid" onchange="this.form.submit()"><option value="">All employees</option>
+  <select name="eid" onchange="this.form.submit()" data-combo="All employees - type to search"><option value="">All employees</option>
     {% for e in emps %}<option value="{{ e.id }}" {{ 'selected' if e.id == emp_id }}>{{ e.name }} (#{{ e.device_user_id }})</option>{% endfor %}</select>
   <select name="kind" onchange="this.form.submit()"><option value="">All change types ({{ total }})</option>
     {% for k, label in KINDS.items() %}<option value="{{ k }}" {{ 'selected' if k == kind }}>{{ label }} ({{ counts[k] }})</option>{% endfor %}</select>

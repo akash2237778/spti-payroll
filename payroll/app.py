@@ -29,6 +29,35 @@ def _secret_key():
 
 
 app.config["SECRET_KEY"] = os.environ.get("PAYROLL_SECRET") or _secret_key()
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 60 * 60 * 24 * 365   # static files carry ?v=<mtime>, so they can be cached long
+
+
+@app.url_defaults
+def _static_version(endpoint, values):
+    """Cache-busting: /static/style.css?v=<file mtime> - browsers keep it until the file changes."""
+    if endpoint == "static" and "filename" in values and "v" not in values:
+        try:
+            values["v"] = int(os.path.getmtime(os.path.join(app.static_folder, values["filename"])))
+        except OSError:
+            pass
+
+
+@app.after_request
+def _compress(resp):
+    """gzip text responses (pages are 100-500 KB of table HTML; ~10x smaller compressed - matters on phones)."""
+    import gzip
+    if (resp.direct_passthrough or resp.status_code < 200 or resp.status_code >= 300 or "Content-Encoding" in resp.headers
+            or "gzip" not in request.headers.get("Accept-Encoding", "")
+            or not (resp.mimetype or "").startswith(("text/", "application/json", "application/javascript"))):
+        return resp
+    data = resp.get_data()
+    if len(data) < 1500:
+        return resp
+    resp.set_data(gzip.compress(data, 5))
+    resp.headers["Content-Encoding"] = "gzip"
+    resp.headers["Content-Length"] = str(len(resp.get_data()))
+    resp.vary.add("Accept-Encoding")
+    return resp
 app.jinja_env.globals.update(fmt_min=engine.fmt_min, PAY_MODES=payroll.PAY_MODES, day_credit=reports.day_credit, shift_times=engine.shift_bounds, std_minutes=engine.paid_day_minutes, std_shift_len=engine.standard_minutes, month_range=engine.month_range,STATUS_LABELS=engine.STATUS_LABELS,
                              OVERRIDE_STATUSES=engine.OVERRIDE_STATUSES, WEEKDAYS=["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])
 
@@ -74,6 +103,41 @@ def mon_fmt(v):
     return d.strftime("%b") if d.year == dt.date.today().year else d.strftime("%b %Y")
 
 
+@app.template_filter("monthname")
+def monthname_fmt(v):
+    """'2026-11' -> 'November 2026'."""
+    try:
+        return dt.datetime.strptime(str(v)[:7], "%Y-%m").strftime("%B %Y")
+    except ValueError:
+        return v
+
+
+@app.template_filter("ago")
+def ago_fmt(ts):
+    """'2027-01-01 09:28:32' -> 'today 09:28' / 'yesterday 20:00' / '3 days ago' / '12 Nov 2026'."""
+    try:
+        t = dt.datetime.strptime(str(ts)[:19], "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return ts or ""
+    days = (dt.date.today() - t.date()).days
+    if days == 0:
+        return f"today {t:%H:%M}"
+    if days == 1:
+        return f"yesterday {t:%H:%M}"
+    if days < 7:
+        return f"{days} days ago"
+    return t.strftime("%d %b %Y")
+
+
+@app.template_filter("stale")
+def stale_fmt(ts, days=7):
+    """True when the timestamp is older than `days` (or missing)."""
+    try:
+        return (dt.date.today() - dt.date.fromisoformat(str(ts)[:10])).days > days
+    except ValueError:
+        return True
+
+
 @app.template_filter("days")
 def days_fmt(v):
     v = float(v or 0)
@@ -102,6 +166,16 @@ def before():
         return redirect(url_for("setup"))
     if not g.user:
         return redirect(url_for("login", next=request.path))
+
+
+@app.route("/api/emp-index")
+def emp_index():
+    """Small list of employees for the search box (Ctrl+K): id, device ID, name, department, active."""
+    rows = g.conn.execute("SELECT id, device_user_id, name, department, active FROM employees ORDER BY active DESC, name").fetchall()
+    resp = app.response_class(__import__("json").dumps([[r["id"], r["device_user_id"], r["name"], r["department"] or "", r["active"]]
+                                                        for r in rows]), mimetype="application/json")
+    resp.headers["Cache-Control"] = "private, max-age=60"
+    return resp
 
 
 @app.teardown_request
@@ -1747,6 +1821,75 @@ def exceptions():
         items = [i for i in items if i["kind"] == kind]
     prev, nxt = month_nav(month)
     return render_template("exceptions.html", items=items, month=month, prev=prev, nxt=nxt, counts=counts, kind=kind)
+
+
+@app.route("/api/attention")
+def attention():
+    """What needs doing, for the Today page (loaded after the page so Today stays fast)."""
+    today = dt.date.today()
+    this_m = today.strftime("%Y-%m")
+    prev_m = (today.replace(day=1) - dt.timedelta(days=1)).strftime("%Y-%m")
+    items = []
+
+    def add(level, text, href, detail=""):
+        items.append({"level": level, "text": text, "href": href, "detail": detail})
+
+    waiting = chg.pending_months(g.conn)
+    if waiting and is_admin():
+        n = sum(waiting.values())
+        add("warn", f"{n} attendance fix{'es' if n != 1 else ''} waiting for your approval",
+            url_for("changes_view", month=next(iter(waiting)), pending=1), ", ".join(f"{mon_fmt(m)}: {c}" for m, c in waiting.items()))
+    for m in (prev_m, this_m):
+        if payroll.run_status(g.conn, m) == "final":
+            continue
+        ex = _exception_items(payroll.compute_month(g.conn, m))
+        mp = sum(1 for i in ex if i["kind"] == "mp")
+        long_ = sum(1 for i in ex if i["kind"] == "long")
+        if mp or long_:
+            add("warn" if m == prev_m else "info", f"{mon_fmt(m)}: {mp} missing punch{'es' if mp != 1 else ''}, {long_} long dut{'ies' if long_ != 1 else 'y'} to review",
+                url_for("exceptions", month=m), "Fix these before finalizing" if m == prev_m else "")
+    # last month's payroll: status and progress
+    run = payroll.run_status(g.conn, prev_m)
+    checks = month_checks_map(prev_m)
+    n_emp = g.conn.execute("SELECT COUNT(*) FROM employees WHERE active = 1").fetchone()[0]
+    n_att = sum(1 for v in checks.values() if v.get("attendance"))
+    if n_att < n_emp and run != "final":
+        add("info", f"{mon_fmt(prev_m)}: attendance checked for {n_att} of {n_emp} employees", url_for("payroll_view", month=prev_m) if can_pay() else url_for("att_monthly", month=prev_m))
+    if can_pay():
+        if run != "final":
+            add("warn", f"{mon_fmt(prev_m)} payroll is {'a draft' if run == 'draft' else 'not saved yet'} - finalize it when attendance is checked",
+                url_for("payroll_view", month=prev_m))
+        else:
+            n_bank = g.conn.execute("SELECT COUNT(*) FROM bank_payments WHERE month=? AND status='paid'", (prev_m,)).fetchone()[0]
+            n_cash = g.conn.execute("SELECT COUNT(*) FROM cash_payments WHERE month=?", (prev_m,)).fetchone()[0]
+            failed = g.conn.execute("SELECT COUNT(*) FROM bank_payments WHERE month=? AND status!='paid'", (prev_m,)).fetchone()[0]
+            add("ok" if not failed else "bad", f"{mon_fmt(prev_m)} payroll finalized · bank paid {n_bank} · cash paid {n_cash}"
+                + (f" · {failed} transfer(s) failed" if failed else ""), url_for("payroll_view", month=prev_m))
+        unpriced = g.conn.execute("SELECT COUNT(*) FROM employees WHERE active=1 AND (salary_rate IS NULL OR salary_rate = 0)").fetchone()[0]
+        if unpriced:
+            add("bad", f"{unpriced} active employee{'s have' if unpriced != 1 else ' has'} no salary rate (paid 0)", url_for("employees_bulk"))
+    # devices not syncing
+    for d in g.conn.execute("SELECT * FROM devices WHERE active = 1"):
+        try:
+            age = (dt.datetime.now() - dt.datetime.strptime(d["last_sync"][:19], TS_FMT)).total_seconds() / 60
+        except (TypeError, ValueError):
+            age = None
+        limit = max(90, 3 * int(g.settings.get("auto_sync_minutes") or 30))
+        if age is None or age > limit or not (d["last_status"] or "").startswith("OK"):
+            add("bad", f"Device {d['name']} has not synced {'yet' if age is None else f'for {int(age // 60)} h {int(age % 60)} min'}",
+                url_for("devices"), d["last_status"] or "")
+    # active employees who stopped punching (left? card lost?)
+    quiet = g.conn.execute("""SELECT e.id, e.name, MAX(p.ts) AS last FROM employees e LEFT JOIN punches p ON p.device_user_id = e.device_user_id
+                              WHERE e.active = 1 GROUP BY e.id HAVING last IS NULL OR last < ? ORDER BY last""",
+                           ((today - dt.timedelta(days=7)).isoformat(),)).fetchall()
+    if quiet:
+        add("info", f"{len(quiet)} active employee{'s' if len(quiet) != 1 else ''} with no punch for 7+ days", url_for("employees"),
+            ", ".join(f"{r['name']} ({(r['last'] or 'never')[:10]})" for r in quiet[:6]) + (" …" if len(quiet) > 6 else ""))
+    if not items:
+        add("ok", "All clear - nothing needs attention", "")
+    order = {"bad": 0, "warn": 1, "info": 2, "ok": 3}
+    items.sort(key=lambda i: order[i["level"]])
+    return {"items": items}
 
 
 def save_gate_pass(emp_id, f):

@@ -11,7 +11,7 @@
 A difference can be carried into {{ next_month }}: short-paid is added as an allowance, over-paid is deducted.</p>
 <form method="post" id="paidform">{{ csrf_field() }}</form>
 <div class="card">
-  <h2 style="margin-top:0">{{ settings.company_name }} · Cash salary distribution · {{ month }}</h2>
+  <h2 style="margin-top:0">{{ settings.company_name }} · Cash salary distribution · {{ month|monthname }}</h2>
   <div class="scroll" style="max-height:none;border:0"><table>
     <tr><th>#</th><th>Emp ID</th><th>Name</th><th class="n">Net pay</th><th class="n">By bank</th><th class="n">Cash (calculated)</th>
       <th class="n">Cash paid</th><th class="n">Difference</th><th class="noprint">Note</th><th style="width:150px">Signature</th></tr>

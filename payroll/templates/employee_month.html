@@ -12,8 +12,13 @@
   </div>
   <div class="emp-nav noprint">
     {{ monthnav('att_employee', month, prev, nxt, eid=emp.id) }}
-    <select class="emp-pick" aria-label="Employee" onchange="location='{{ url_for('att_employee', eid=0) }}'.replace('/0', '/' + this.value) + '?month={{ month }}'">
-      {% for o in others %}<option value="{{ o.id }}" {{ 'selected' if o.id == emp.id }}>{{ o.device_user_id }} · {{ o.name }}</option>{% endfor %}</select>
+    {% set ids = others|map(attribute='id')|list %}{% set pos = ids.index(emp.id) if emp.id in ids else -1 %}
+    <div class="emp-step">
+      {% if pos > 0 %}<a class="btn light small" data-key-prev href="{{ url_for('att_employee', eid=ids[pos - 1], month=month) }}" title="Previous employee: {{ others[pos - 1].name }} (key [ )">‹</a>{% endif %}
+      <select class="emp-pick" aria-label="Employee" data-combo="Find employee…" onchange="location='{{ url_for('att_employee', eid=0) }}'.replace('/0', '/' + this.value) + '?month={{ month }}'">
+        {% for o in others %}<option value="{{ o.id }}" {{ 'selected' if o.id == emp.id }}>{{ o.device_user_id }} · {{ o.name }}</option>{% endfor %}</select>
+      {% if 0 <= pos < ids|length - 1 %}<a class="btn light small" data-key-next href="{{ url_for('att_employee', eid=ids[pos + 1], month=month) }}" title="Next employee: {{ others[pos + 1].name }} (key ] )">›</a>{% endif %}
+    </div>
   </div>
 </div>
 <div class="emp-actions noprint">
@@ -40,6 +45,13 @@
     {{ mcheck('attendance', att_checked, '☐ Mark attendance checked', '✓ Attendance checked',
               ('Checked by ' ~ att_checked.done_by ~ ' on ' ~ att_checked.done_at[:16]) if att_checked else '',
               'Remove the "attendance checked" mark?') }}
+    {% set ids2 = others|map(attribute='id')|list %}{% set pos2 = ids2.index(emp.id) if emp.id in ids2 else -1 %}
+    {% if not att_checked and 0 <= pos2 < ids2|length - 1 %}
+    <form method="post" action="{{ url_for('month_check', eid=emp.id) }}" class="inline">{{ csrf_field() }}
+      <input type="hidden" name="month" value="{{ month }}"><input type="hidden" name="what" value="attendance">
+      <input type="hidden" name="back" value="{{ url_for('att_employee', eid=ids2[pos2 + 1], month=month) }}#month-status">
+      <button class="mcheck" title="Mark checked and open {{ others[pos2 + 1].name }}">✓ Check &amp; next ›</button></form>
+    {% endif %}
   {% elif att_checked %}<span class="mcheck done">✓ Attendance checked</span>{% endif %}
   {% if can_pay %}
     {% set cash_due = p.get('cash', 0) %}{% set cp = row.get('cash_paid') %}

@@ -1,5 +1,39 @@
 {% extends "base.html" %}{% from "_macros.html" import st, csrf_field, sort_toggle, day_st with context %}
-{% block title %}Today{% endblock %}
+{% block title %}Today<script>
+(function () {
+  // number cards filter the list
+  var btns = document.querySelectorAll('.stat-filters .stat');
+  btns.forEach(function (b) {
+    b.addEventListener('click', function () {
+      btns.forEach(function (x) { x.classList.toggle('on', x === b); });
+      var f = b.dataset.f;
+      document.querySelectorAll('tr[data-g]').forEach(function (r) {
+        r.classList.toggle('sf-hide', !!f && (f === 'late' ? !r.dataset.late : r.dataset.g !== f));
+      });
+      document.querySelectorAll('tr.grp-head').forEach(function (r) { r.classList.toggle('sf-hide', !!f); });
+    });
+  });
+  // "12 min ago"
+  document.querySelectorAll('.ago[data-ts]').forEach(function (el) {
+    var t = el.dataset.ts; if (!t) return;
+    var m = Math.round((Date.now() - new Date(t.replace(' ', 'T')).getTime()) / 60000);
+    if (isNaN(m)) return;
+    el.textContent = m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min ago' : Math.floor(m / 1440) + ' days ago';
+  });
+  // needs attention (loaded after the page)
+  var list = document.getElementById('att-list');
+  if (!list) return;
+  fetch('{{ url_for("attention") }}', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
+    var esc = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+    list.innerHTML = d.items.map(function (i) {
+      var inner = '<span class="lv lv-' + i.level + '"></span><span class="t">' + esc(i.text) + (i.detail ? '<small>' + esc(i.detail) + '</small>' : '') + '</span>' + (i.href ? '<span class="go">Open ›</span>' : '');
+      return '<li>' + (i.href ? '<a href="' + esc(i.href) + '">' + inner + '</a>' : '<div>' + inner + '</div>') + '</li>';
+    }).join('');
+    document.getElementById('att-state').textContent = d.items.length + ' item' + (d.items.length === 1 ? '' : 's');
+  }).catch(function () { document.getElementById('att-state').textContent = 'could not load'; list.innerHTML = ''; });
+})();
+</script>
+{% endblock %}
 {% block body %}
 <h1>Attendance for {{ day.strftime('%a, %d %b %Y') }}
   <span class="nav-month"><a class="btn light small" href="{{ url_for('dashboard', date=prev) }}" title="Previous day" aria-label="Previous day">&larr;</a>
@@ -18,19 +52,26 @@
     <input type="hidden" name="back" value="{{ request.full_path }}"><button class="light small" title="Anyone who comes and punches in or out gets a full working day">Mark as presence day</button></form>
   {% endif %}
 </h1>
-<div class="stats">
-  <div class="stat"><span>Active staff</span><b>{{ stats.total }}</b></div>
-  <div class="stat ok"><span>Present</span><b>{{ stats.present }}</b></div>
-  <div class="stat bad"><span>Absent</span><b>{{ stats.absent }}</b></div>
-  <div class="stat warn"><span>Late</span><b>{{ stats.late }}</b></div>
-  <div class="stat"><span>Off / Leave</span><b>{{ stats.off }}</b></div>
-  <div class="stat warn"><span>Missing punch</span><b>{{ stats.missing }}</b></div>
+<div class="stats stat-filters noprint-keep">
+  <button type="button" class="stat on" data-f="">Active staff<b>{{ stats.total }}</b></button>
+  <button type="button" class="stat ok" data-f="g0">Present<b>{{ stats.present }}</b></button>
+  <button type="button" class="stat bad" data-f="g2">Absent<b>{{ stats.absent }}</b></button>
+  <button type="button" class="stat warn" data-f="late">Late<b>{{ stats.late }}</b></button>
+  <button type="button" class="stat" data-f="g3">Off / Leave<b>{{ stats.off }}</b></button>
+  <button type="button" class="stat warn" data-f="g1">Missing punch<b>{{ stats.missing }}</b></button>
 </div>
+{% if day == today %}
+<div class="card attention noprint" id="attention" aria-live="polite">
+  <div class="att-head"><h2>Needs attention</h2><span class="small muted" id="att-state">checking…</span></div>
+  <ul class="att-list" id="att-list"><li class="skeleton"></li><li class="skeleton"></li></ul>
+</div>
+{% endif %}
 <div class="card noprint">
   <div class="row">
     <div class="grow">
     {% for d in devices %}
-      <div><b>{{ d.name }}</b> {{ d.ip }}:{{ d.port }} · last sync <b>{{ d.last_sync or 'never' }}</b>
+      <div><span class="dot {{ 'ok' if (d.last_status or '').startswith('OK') else 'bad' }}"></span><b>{{ d.name }}</b> <span class="small muted">{{ d.ip }}:{{ d.port }}</span> · last sync
+        <b class="ago" data-ts="{{ d.last_sync or '' }}" title="{{ d.last_sync or 'never' }}">{{ d.last_sync or 'never' }}</b>
         <span class="small muted">{{ d.last_status or '' }}</span></div>
     {% endfor %}
       <div class="small muted">{{ total_punches }} punches stored · latest punch {{ last_punch or '-' }}</div>
@@ -42,14 +83,14 @@
   </div>
 </div>
 {% set has_dept = rows|map("first")|selectattr("department")|list|length > 0 %}
-<div class="scroll"><table data-find="name, ID, department or status">
+<div class="scroll"><table data-find="name, ID, department or status" data-sort>
 <thead>  <tr><th>ID</th><th>Name</th>{% if has_dept %}<th>Dept</th>{% endif %}<th>Status</th><th>In</th><th>Out</th><th class="n">Worked</th><th class="n">Late</th><th class="n">Early out</th><th class="n">OT</th><th>Punches</th><th></th></tr></thead>
   {% for e, r in rows %}
   {% set gk = groups[loop.index0] %}
   {% if today_order == 'status' and (loop.first or gk != groups[loop.index0 - 1]) %}
   <tr class="grp-head"><td colspan="{{ 12 if has_dept else 11 }}"><b>{{ gk[1] }}</b> <span class="muted">({{ group_counts[gk] }})</span></td></tr>
   {% endif %}
-  <tr>
+  <tr data-g="g{{ gk[0] }}" data-late="{{ 1 if r.late_min else '' }}">
     <td>{{ e.device_user_id }}</td><td><a href="{{ url_for('att_employee', eid=e.id, month=day.strftime('%Y-%m')) }}">{{ e.name }}</a></td>
     {% if has_dept %}<td class="small">{{ e.department }}</td>{% endif %}
     <td>{{ day_st(r, r.override or (e.id, day) in edited) }} {% for f in r.flags %}<span class="badge warn">{{ f }}</span>{% endfor %}</td>
@@ -63,4 +104,38 @@
   {% endfor %}
 </table></div>
 <style>.grp-head td { background: #eef2f6; border-top: 2px solid #c8d0d9; padding-top: 8px; }</style>
+<script>
+(function () {
+  // number cards filter the list
+  var btns = document.querySelectorAll('.stat-filters .stat');
+  btns.forEach(function (b) {
+    b.addEventListener('click', function () {
+      btns.forEach(function (x) { x.classList.toggle('on', x === b); });
+      var f = b.dataset.f;
+      document.querySelectorAll('tr[data-g]').forEach(function (r) {
+        r.classList.toggle('sf-hide', !!f && (f === 'late' ? !r.dataset.late : r.dataset.g !== f));
+      });
+      document.querySelectorAll('tr.grp-head').forEach(function (r) { r.classList.toggle('sf-hide', !!f); });
+    });
+  });
+  // "12 min ago"
+  document.querySelectorAll('.ago[data-ts]').forEach(function (el) {
+    var t = el.dataset.ts; if (!t) return;
+    var m = Math.round((Date.now() - new Date(t.replace(' ', 'T')).getTime()) / 60000);
+    if (isNaN(m)) return;
+    el.textContent = m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min ago' : Math.floor(m / 1440) + ' days ago';
+  });
+  // needs attention (loaded after the page)
+  var list = document.getElementById('att-list');
+  if (!list) return;
+  fetch('{{ url_for("attention") }}', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
+    var esc = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+    list.innerHTML = d.items.map(function (i) {
+      var inner = '<span class="lv lv-' + i.level + '"></span><span class="t">' + esc(i.text) + (i.detail ? '<small>' + esc(i.detail) + '</small>' : '') + '</span>' + (i.href ? '<span class="go">Open ›</span>' : '');
+      return '<li>' + (i.href ? '<a href="' + esc(i.href) + '">' + inner + '</a>' : '<div>' + inner + '</div>') + '</li>';
+    }).join('');
+    document.getElementById('att-state').textContent = d.items.length + ' item' + (d.items.length === 1 ? '' : 's');
+  }).catch(function () { document.getElementById('att-state').textContent = 'could not load'; list.innerHTML = ''; });
+})();
+</script>
 {% endblock %}

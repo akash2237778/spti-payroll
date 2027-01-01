@@ -10,7 +10,7 @@ the full balance, the monthly instalment, or any amount. The balance carries ove
 {% if not locked %}
 <form method="post" action="{{ url_for('advances_action') }}" class="card row">{{ csrf_field() }}
   <input type="hidden" name="action" value="give"><input type="hidden" name="month" value="{{ month }}">
-  <div><label>Employee</label><select name="employee_id" required>{% for e in emps %}<option value="{{ e.id }}">{{ e.name }} (#{{ e.device_user_id }})</option>{% endfor %}</select></div>
+  <div><label>Employee</label><select name="employee_id" required data-combo="Type a name or ID…"><option value="">Choose employee…</option>{% for e in emps %}<option value="{{ e.id }}">{{ e.name }} (#{{ e.device_user_id }})</option>{% endfor %}</select></div>
   <div><label>Date given</label><input type="date" name="given_date" value="{{ today }}" required></div>
   <div><label>Advance ({{ cur }})</label><input type="number" step="0.01" min="1" name="amount" required style="width:110px"></div>
   <div><label>Monthly instalment ({{ cur }}, optional)</label><input type="number" step="0.01" min="1" name="installment" style="width:120px"></div>
@@ -18,9 +18,9 @@ the full balance, the monthly instalment, or any amount. The balance carries ove
   <button>Record advance</button>
 </form>
 {% endif %}
-<div class="scroll" style="max-height:none"><table>
-  <tr><th>Employee</th><th class="n">Total given</th><th class="n">Outstanding at start of {{ month }}</th><th class="n">Instalment</th>
-    <th class="n">Recover in {{ month }}</th><th class="n">Balance after</th><th>Set recovery for {{ month }}</th></tr>
+<div class="scroll" style="max-height:none"><table data-sort>
+  <tr><th>Employee</th><th class="n">Total given</th><th class="n">Outstanding at start of {{ month|mon }}</th><th class="n">Instalment</th>
+    <th class="n">Recover in {{ month|mon }}</th><th class="n">Balance after</th><th data-nosort>Set recovery for {{ month|mon }}</th></tr>
   {% for e, a in open_adv %}
   <tr>
     <td>{{ e.name }} <span class="muted small">#{{ e.device_user_id }}</span></td>
@@ -31,7 +31,7 @@ the full balance, the monthly instalment, or any amount. The balance carries ove
     <td style="white-space:nowrap">{% if not locked and a.outstanding_before > 0 %}
       <form method="post" action="{{ url_for('advances_action') }}" class="inline">{{ csrf_field() }}
         <input type="hidden" name="employee_id" value="{{ e.id }}"><input type="hidden" name="month" value="{{ month }}">
-        <input type="number" name="amount" step="0.01" min="0" max="{{ a.outstanding_before }}" value="{{ a.this_month or a.suggest }}" style="width:95px">
+        <input type="number" name="amount" step="0.01" min="0" max="{{ a.outstanding_before }}" value="{{ (a.this_month or a.suggest)|amt }}" style="width:95px">
         <button class="small" name="action" value="recover">Set</button>
         <button class="light small" name="action" value="recover_full" title="Recover the whole balance this month">Full</button>
         {% if a.installment %}<button class="light small" name="action" value="recover_installment" title="Recover one instalment">Instalment</button>{% endif %}
@@ -54,11 +54,11 @@ the full balance, the monthly instalment, or any amount. The balance carries ove
 </details>
 {% endif %}
 
-<h2>Allowances &amp; other deductions for {{ month }}</h2>
+<h2>Allowances &amp; other deductions for {{ month|mon }}</h2>
 <p class="muted" style="margin-top:0">One-off amounts for this month's payroll. Allowance and bonus add to gross pay; TDS and other deductions reduce net pay.</p>
 {% if not locked %}
 <form method="post" class="card row">{{ csrf_field() }}
-  <div><label>Employee</label><select name="employee_id" required>{% for e in emps %}<option value="{{ e.id }}">{{ e.name }} (#{{ e.device_user_id }})</option>{% endfor %}</select></div>
+  <div><label>Employee</label><select name="employee_id" required data-combo="Type a name or ID…"><option value="">Choose employee…</option>{% for e in emps %}<option value="{{ e.id }}">{{ e.name }} (#{{ e.device_user_id }})</option>{% endfor %}</select></div>
   <div><label>Type</label><select name="kind">
     <option value="allowance">Allowance (+)</option><option value="bonus">Bonus / incentive (+)</option>
     <option value="deduction">Other deduction (−)</option><option value="tds">TDS (−)</option></select></div>

@@ -1033,3 +1033,17 @@ def test_month_checks_attendance_cash_bank(tmp_path, monkeypatch):
     post("attendance", "clear")
     with dbm.tx() as conn:
         assert not conn.execute("SELECT 1 FROM month_checks").fetchone()
+
+
+def test_search_index_attention_and_gzip(tmp_path, monkeypatch):
+    c, _ = _client(tmp_path, monkeypatch, "s.db")
+    r = c.get("/api/emp-index")
+    assert r.status_code == 200 and isinstance(r.get_json(), list)
+    r = c.get("/api/attention")
+    assert r.status_code == 200 and r.get_json()["items"]
+    r = c.get("/", headers={"Accept-Encoding": "gzip"})
+    assert r.status_code == 200 and r.headers.get("Content-Encoding") == "gzip"
+    import gzip
+    assert b"cmdk" in gzip.decompress(r.data)
+    r = c.get("/")
+    assert "Content-Encoding" not in r.headers and b"?v=" in r.data      # static files carry a version
