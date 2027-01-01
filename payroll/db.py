@@ -156,6 +156,10 @@ CREATE TABLE IF NOT EXISTS month_checks (   -- one-click marks per employee and 
     employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE, month TEXT NOT NULL, kind TEXT NOT NULL,
     done_by TEXT, done_at TEXT, PRIMARY KEY (employee_id, month, kind));
 
+CREATE TABLE IF NOT EXISTS api_tokens (   -- keys for the MCP server (voice / Claude): act as the linked user, with that user's role
+    id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, name TEXT NOT NULL,
+    token_hash TEXT UNIQUE NOT NULL, created_by TEXT, created_at TEXT, last_used_at TEXT, revoked INTEGER DEFAULT 0);
+
 CREATE TABLE IF NOT EXISTS presence_days (   -- coming in is enough: any punch (in or out) = full working day
     pdate TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', created_by TEXT, created_at TEXT);
 

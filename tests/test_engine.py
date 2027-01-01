@@ -1047,3 +1047,75 @@ def test_search_index_attention_and_gzip(tmp_path, monkeypatch):
     assert b"cmdk" in gzip.decompress(r.data)
     r = c.get("/")
     assert "Content-Encoding" not in r.headers and b"?v=" in r.data      # static files carry a version
+
+
+def test_mcp_server(tmp_path, monkeypatch):
+    import re as _re
+    c, dbm = _client(tmp_path, monkeypatch, "m.db")
+    c.post("/settings", data={"csrf": "t", "action": "add_user", "username": "hr1", "password": "hrpass1", "role": "hr"})
+    c.post("/settings", data={"csrf": "t", "action": "add_user", "username": "v1", "password": "vpass11", "role": "viewer"})
+    with dbm.tx() as conn:
+        gen = conn.execute("SELECT id FROM shifts WHERE name='General'").fetchone()[0]
+        conn.execute("INSERT INTO employees(id, device_user_id, name, shift_id, weekly_off) VALUES (7, '7', 'Ravi Kumar', ?, '6')", (gen,))
+        conn.execute("INSERT INTO employees(id, device_user_id, name, shift_id, weekly_off) VALUES (8, '8', 'Ravindra', ?, '6')", (gen,))
+        conn.execute("INSERT INTO punches(device_user_id, ts) VALUES ('7', '2026-11-12 09:00:00')")
+        uids = {r["username"]: r["id"] for r in conn.execute("SELECT id, username FROM app_users")}
+
+    def key(user):
+        c.post("/settings", data={"csrf": "t", "action": "mcp_key_add", "uid": uids[user], "name": user + " phone"})
+        page = c.get("/settings").get_data(as_text=True)
+        return _re.search(r"(sptp_[\w-]+)", page).group(1)
+
+    keys = {u: key(u) for u in ("admin", "hr1", "v1")}
+    assert "sptp_" not in c.get("/settings").get_data(as_text=True)          # shown only once
+
+    def rpc(k, method, params=None, mid=1):
+        r = c.post("/mcp", json={"jsonrpc": "2.0", "id": mid, "method": method, "params": params or {}},
+                   headers={"Authorization": "Bearer " + k, "Accept": "application/json, text/event-stream"})
+        return r
+
+    def call(k, name, **args):
+        res = rpc(k, "tools/call", {"name": name, "arguments": args}).get_json()["result"]
+        return res["isError"], res["content"][0]["text"]
+
+    assert c.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code == 401
+    assert rpc("sptp_wrong", "ping").status_code == 401
+    init = rpc(keys["admin"], "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t"}}).get_json()
+    assert init["result"]["protocolVersion"] == "2025-06-18" and init["result"]["capabilities"]["tools"]
+    assert c.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"},
+                  headers={"Authorization": "Bearer " + keys["admin"]}).status_code == 202
+    names = lambda k: {t["name"] for t in rpc(k, "tools/list").get_json()["result"]["tools"]}
+    assert {"record_advance", "approve_changes", "add_punch"} <= names(keys["admin"])
+    assert "add_punch" in names(keys["hr1"]) and "record_advance" not in names(keys["hr1"]) and "approve_changes" not in names(keys["hr1"])
+    assert "add_punch" not in names(keys["v1"]) and "attendance_day" in names(keys["v1"])
+
+    err, txt = call(keys["hr1"], "find_employee", query="ravi")
+    assert "Ravi Kumar" in txt and "Ravindra" in txt
+    err, txt = call(keys["hr1"], "add_punch", employee="ravi", date="2026-11-12", time="17:30", direction="out")
+    assert err and "several employees" in txt                              # ambiguous: nothing written
+    err, txt = call(keys["hr1"], "add_punch", employee="Ravee Kumar", date="2026-11-12", time="5:30 pm", direction="out", reason="forgot")
+    assert not err and "waits for an admin" in txt and "P (Present)" in txt  # misheard name still found
+    err, txt = call(keys["v1"], "add_punch", employee="7", date="2026-11-12", time="18:00", direction="out")
+    assert err and "may not" in txt
+    err, txt = call(keys["admin"], "recent_changes", month="2026-11", waiting_only=True)
+    assert "WAITING" in txt and "change_kind=punch_added" in txt
+    err, txt = call(keys["admin"], "approve_changes", month="2026-11")
+    assert txt == "Approved 1 change(s)."
+    err, txt = call(keys["hr1"], "add_leave", employee="8", from_date="2026-11-16", to_date="2026-11-17", reason="wedding")
+    assert not err and "2 paid CL" in txt
+    err, txt = call(keys["hr1"], "set_day_status", employee="8", date="2026-11-18", status="A", reason="")
+    assert err                                                              # reason required
+    err, txt = call(keys["admin"], "employee_month", employee="Ravi Kumar", month="2026-11")
+    assert "Present 1" in txt and "net" in txt
+    err, txt = call(keys["hr1"], "employee_month", employee="Ravi Kumar", month="2026-11")
+    assert "net" not in txt                                                 # HR sees no pay
+    err, txt = call(keys["hr1"], "add_punch", employee="7", date="2030-01-01", time="09:00", direction="in")
+    assert err and "future" in txt
+    with dbm.tx() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM leaves").fetchone()[0] == 2
+        assert conn.execute("SELECT COUNT(*) FROM audit_log WHERE action='mcp_call'").fetchone()[0] >= 3
+    # a switched-off key stops working
+    with dbm.tx() as conn:
+        kid = conn.execute("SELECT id FROM api_tokens WHERE name='v1 phone'").fetchone()[0]
+    c.post("/settings", data={"csrf": "t", "action": "mcp_key_revoke", "kid": kid})
+    assert rpc(keys["v1"], "ping").status_code == 401

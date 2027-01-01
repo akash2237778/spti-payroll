@@ -136,6 +136,27 @@
     <button>Add user</button></form>{% endif %}
 </div>
 {% endif %}
+{% if is_admin %}<div class="card grow" id="voice"><h2>Voice / Claude access (MCP)</h2>
+  <p class="muted" style="margin-top:0">Lets Claude read attendance and make changes when you ask it, typed or by voice. Each key acts as the
+    user it belongs to, so that user's role applies: <b>Viewer</b> keys only read, <b>HR</b> keys fix attendance (fixes wait for approval),
+    <b>Admin</b> keys can also do pay. Every change shows on the Changes page and in the audit log. Server address: <code style="user-select:all">{{ mcp_url }}</code></p>
+  {% if new_mcp_key %}
+  <div class="flash warn" style="margin:8px 0"><b>New key for {{ new_mcp_key.user }} ({{ new_mcp_key.name }}) - copy it now, it will not be shown again:</b><br>
+    <code style="user-select:all;word-break:break-all">{{ new_mcp_key.token }}</code></div>
+  {% endif %}
+  {% if mcp_keys %}<table>
+    <tr><th>Key</th><th>Acts as</th><th>Made</th><th>Last used</th><th></th></tr>
+    {% for k in mcp_keys %}<tr><td>{{ k.name }}</td><td>{{ k.username }} <span class="small muted">{{ k.role }}</span></td>
+      <td class="small nw">{{ (k.created_at or '')[:10] }}</td><td class="small nw">{{ k.last_used_at|ago if k.last_used_at else 'never' }}</td>
+      <td><form method="post" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="mcp_key_revoke"><input type="hidden" name="kid" value="{{ k.id }}">
+        <button class="danger small" data-confirm="Switch off key {{ k.name }}? Claude stops working with it at once.">Switch off</button></form></td></tr>{% endfor %}
+  </table>{% else %}<p>No keys yet.</p>{% endif %}
+  <form method="post" class="row" style="margin-top:10px">{{ csrf_field() }}<input type="hidden" name="action" value="mcp_key_add">
+    <div><label>Key name</label><input name="name" placeholder="e.g. Akash phone" required></div>
+    <div><label>Acts as user</label><select name="uid">{% for u in users %}<option value="{{ u.id }}" {{ 'selected' if u.id == user.id }}>{{ u.username }} ({{ u.role }})</option>{% endfor %}</select></div>
+    <button>Make key</button></form>
+</div>
+{% endif %}
 {% if is_admin %}<div class="card grow"><h2>Shop-floor link (ToolTrack)</h2>
   <p class="muted">Lets ToolTrack read the employee list and today's attendance (names, department, present/absent, in/out time).
     No salary or bank data is shared. Paste the token into ToolTrack &gt; Admin &gt; Payroll link.</p>

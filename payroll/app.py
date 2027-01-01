@@ -153,13 +153,13 @@ def before():
     if "csrf" not in session:
         session["csrf"] = secrets.token_hex(16)
     # shopfloor_sync is called by ToolTrack, not a browser form: it is checked by its Bearer token instead
-    if request.method == "POST" and request.endpoint not in ("static", "shopfloor_sync"):
+    if request.method == "POST" and request.endpoint not in ("static", "shopfloor_sync", "mcp_endpoint"):
         if request.form.get("csrf") != session.get("csrf"):
             abort(400, "Invalid form token, please reload the page")
     g.user = None
     if session.get("uid"):
         g.user = g.conn.execute("SELECT * FROM app_users WHERE id = ?", (session["uid"],)).fetchone()
-    open_endpoints = ("login", "setup", "static", "healthz", "shopfloor_people", "shopfloor_sync")   # shopfloor: token-checked itself
+    open_endpoints = ("login", "setup", "static", "healthz", "shopfloor_people", "shopfloor_sync", "mcp_endpoint")   # mcp: checks its own key   # shopfloor: token-checked itself
     if request.endpoint in open_endpoints:
         return
     if not g.conn.execute("SELECT 1 FROM app_users").fetchone():
@@ -2077,12 +2077,20 @@ def changes_approve():
     """Admin approves punch fixes / forced statuses made by others (one, or every waiting one of the month)."""
     require_admin()
     f = request.form
-    stamp = (g.user["username"], dt.datetime.now().strftime(TS_FMT))
     if f.get("all"):
-        month = f["month"]
-        items = chg.pending_in(g.conn, *engine.month_range(month), f.get("eid", type=int))
+        items = chg.pending_in(g.conn, *engine.month_range(f["month"]), f.get("eid", type=int))
     else:
         items = [{"undo": {"kind": f["kind"], "id": int(f["id"])}}]
+    n = approve_changes(items)
+    flash(f"Approved {n} change(s)", "ok")
+    back = f.get("back", "")
+    return redirect(back if back.startswith("/") and not back.startswith("//") else url_for("changes_view"))
+
+
+def approve_changes(items):
+    """Mark waiting changes (items from changes.collect) approved by the current admin. Returns how many."""
+    require_admin()
+    stamp = (g.user["username"], dt.datetime.now().strftime(TS_FMT))
     n = 0
     for c in items:
         kind, rid = c["undo"]["kind"], c["undo"]["id"]
@@ -2090,9 +2098,7 @@ def changes_approve():
         n += g.conn.execute(f"UPDATE {table} SET approved_by=?, approved_at=? WHERE id=? AND approved_by IS NULL",
                             (*stamp, rid)).rowcount
     audit("changes_approve", {"n": n, "items": [[c["undo"]["kind"], c["undo"]["id"]] for c in items]})
-    flash(f"Approved {n} change(s)", "ok")
-    back = f.get("back", "")
-    return redirect(back if back.startswith("/") and not back.startswith("//") else url_for("changes_view"))
+    return n
 
 
 @app.route("/changes/undo", methods=["POST"])
@@ -2100,7 +2106,14 @@ def changes_approve():
 def changes_undo():
     """Revert one manual change so the machine's data applies again."""
     f = request.form
-    kind, rid = f["kind"], int(f["id"])
+    undo_change(f["kind"], int(f["id"]))
+    flash("Change undone - the machine's data applies again for that day (attendance recalculated)", "ok")
+    back = f.get("back", "")
+    return redirect(back if back.startswith("/") and not back.startswith("//") else url_for("changes_view"))
+
+
+def undo_change(kind, rid):
+    require_edit()
     table = {"punch_added": "punches", "punch_role": "punches", "status": "day_overrides", "leave": "leaves",
              "penalty": "late_penalties", "roster": "employee_shifts", "holiday": "holidays",
              "month_total": "month_overrides", "gate_pass": "gate_passes"}.get(kind) or abort(400)
@@ -2122,9 +2135,6 @@ def changes_undo():
     else:
         g.conn.execute(f"DELETE FROM {table} WHERE id = ?", (rid,))
     audit("change_undo", {"kind": kind, "id": rid, "date": date, "row": {k: row[k] for k in row.keys() if k != "note"}})
-    flash("Change undone - the machine's data applies again for that day (attendance recalculated)", "ok")
-    back = f.get("back", "")
-    return redirect(back if back.startswith("/") and not back.startswith("//") else url_for("changes_view"))
 
 
 # ------------------------------------------------------------------ payroll
@@ -2830,6 +2840,20 @@ def settings_view():
                            ("" if f.get("off") else secrets.token_urlsafe(24),))
             audit("shopfloor_token", "switched off" if f.get("off") else "new token")
             flash("Shop-floor link switched off" if f.get("off") else "New shop-floor link token made: paste it into ToolTrack > Admin", "ok")
+        elif act == "mcp_key_add":
+            target = g.conn.execute("SELECT * FROM app_users WHERE id=?", (int(f["uid"]),)).fetchone() or abort(404)
+            tok = "sptp_" + secrets.token_urlsafe(32)
+            name = (f.get("name") or "").strip() or "Claude"
+            g.conn.execute("INSERT INTO api_tokens(user_id, name, token_hash, created_by, created_at) VALUES (?,?,?,?,?)",
+                           (target["id"], name, mcp_server.hash_token(tok), g.user["username"], dt.datetime.now().strftime(TS_FMT)))
+            audit("mcp_key_add", {"user": target["username"], "name": name})
+            session["new_mcp_key"] = {"token": tok, "user": target["username"], "name": name}
+            flash(f"Access key '{name}' made for {target['username']} - copy it now, it is shown only once", "ok")
+        elif act == "mcp_key_revoke":
+            k = g.conn.execute("SELECT * FROM api_tokens WHERE id=?", (int(f["kid"]),)).fetchone() or abort(404)
+            g.conn.execute("UPDATE api_tokens SET revoked=1 WHERE id=?", (k["id"],))
+            audit("mcp_key_revoke", {"id": k["id"], "name": k["name"]})
+            flash(f"Access key '{k['name']}' switched off", "ok")
         elif act == "add_user":
             role = f.get("role") if f.get("role") in ROLES else "hr"
             if len(f["password"]) < 6:
@@ -2873,7 +2897,10 @@ def settings_view():
                     flash(f"Password reset for {target['username']}", "ok")
         return redirect(url_for("settings_view"))
     users = g.conn.execute("SELECT id, username, role, created_at FROM app_users").fetchall()
-    return render_template("settings.html", users=users)
+    keys = g.conn.execute("""SELECT t.*, u.username, u.role FROM api_tokens t JOIN app_users u ON u.id = t.user_id
+                             WHERE t.revoked = 0 ORDER BY t.id""").fetchall() if is_admin() else []
+    return render_template("settings.html", users=users, mcp_keys=keys, new_mcp_key=session.pop("new_mcp_key", None),
+                           mcp_url=request.host_url.rstrip("/") + "/mcp")
 
 
 @app.route("/password", methods=["POST"])
@@ -2917,6 +2944,9 @@ def backup():
 @app.errorhandler(409)
 def http_error(e):
     return render_template("error.html", e=e), e.code
+
+
+from . import mcp_server  # noqa: E402,F401  (registers /mcp; imported last because it uses the functions above)
 
 
 def create_app(start_sync=True):
