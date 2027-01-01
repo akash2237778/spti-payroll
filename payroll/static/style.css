@@ -471,3 +471,25 @@ h1 button, h1 .btn { font-weight: 500; }
 @media (max-width: 700px) { .form-grid > .wide { grid-column: 1 / -1; } }
 @media print { .savebar { display: none; } }
 input:disabled, select:disabled, textarea:disabled { background: #eef1f4; color: var(--muted); cursor: not-allowed; }
+
+/* approvals + month checks */
+.flash.warn { background: #fff6e0; border-color: #f1d38a; color: #6b4a00; }
+.nav-count { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: #f0a500; color: #1d2733;
+  font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.month-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 12px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.month-status .ms-label { font-weight: 600; margin-right: 4px; }
+button.mcheck, span.mcheck { background: #fff; color: var(--ink); border: 1px dashed #9aa6b2; padding: 5px 12px; font-size: 13px; border-radius: 8px; }
+button.mcheck:hover:not(:disabled) { background: #eef4fb; color: var(--ink); }
+button.mcheck.done, span.mcheck.done { background: #e3f5e9; border: 1px solid #7cc49a; color: #145c33; font-weight: 600; }
+button.mcheck.done:hover { background: #d2eedc; color: #145c33; }
+button.mcheck.bad { background: #fdecea; border: 1px solid #e59a92; color: #8e2a1f; font-weight: 600; }
+/* payroll register marks */
+td.mk-done { background: #e3f5e9 !important; }
+tr.all-done td { background: #f1faf4; }
+tr.all-done td.stick { background: #e3f5e9; }
+button.tick { padding: 1px 7px; font-size: 11px; border-radius: 6px; background: #fff; color: var(--accent, #1f4e79); border: 1px dashed #9aa6b2; }
+button.tick.on { background: #2e8b57; color: #fff; border: 1px solid #2e8b57; }
+.progress-line { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: -4px 0 12px; font-size: 13px; }
+.progress-line b { font-variant-numeric: tabular-nums; }
+td.edited.mk-done, tr.all-done td.mk-done { background: #e3f5e9 !important; }

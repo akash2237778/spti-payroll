@@ -25,6 +25,38 @@
   <nav class="jump small" aria-label="On this page">Jump to: <a href="#days">Days</a> · <a href="#final-totals">Final totals</a>{% if can_pay %} ·
     <a href="#salary">Salary</a> · <a href="#payments">Payments</a> · <a href="#advances">Advances</a>{% endif %}</nav>
 </div>
+{% macro mcheck(what, done, label_do, label_done, title_done, confirm_undo, disabled=false, bad=false) %}
+<form method="post" action="{{ url_for('month_check', eid=emp.id) }}" class="inline">{{ csrf_field() }}
+  <input type="hidden" name="month" value="{{ month }}"><input type="hidden" name="what" value="{{ what }}">
+  <input type="hidden" name="back" value="{{ request.full_path }}">
+  {% if done %}<input type="hidden" name="action" value="clear">
+  <button class="mcheck {{ 'bad' if bad else 'done' }}" title="{{ title_done }} - click to undo" data-confirm="{{ confirm_undo }}">{{ label_done }}</button>
+  {% else %}<button class="mcheck" {{ 'disabled' if disabled }}>{{ label_do }}</button>{% endif %}
+</form>
+{% endmacro %}
+<div class="month-status noprint" id="month-status">
+  <span class="ms-label">{{ month|mon }}</span>
+  {% if can_edit %}
+    {{ mcheck('attendance', att_checked, '☐ Mark attendance checked', '✓ Attendance checked',
+              ('Checked by ' ~ att_checked.done_by ~ ' on ' ~ att_checked.done_at[:16]) if att_checked else '',
+              'Remove the "attendance checked" mark?') }}
+  {% elif att_checked %}<span class="mcheck done">✓ Attendance checked</span>{% endif %}
+  {% if can_pay %}
+    {% set cash_due = p.get('cash', 0) %}{% set cp = row.get('cash_paid') %}
+    {{ mcheck('cash', cp, ('☐ Mark cash paid ' ~ cur ~ (cash_due|money)) if cash_due > 0 else 'No cash due',
+              '✓ Cash paid ' ~ cur ~ ((cp.paid_amount if cp else 0)|money),
+              ('Recorded by ' ~ cp.created_by ~ ' on ' ~ (cp.created_at or '')[:16]) if cp else '',
+              'Remove the cash payment record?', disabled=cash_due <= 0) }}
+    {% set bank_due = p.get('bank', p.net) %}{% set bp = row.get('bank_paid') %}
+    {{ mcheck('bank', bp, ('☐ Mark bank paid ' ~ cur ~ (bank_due|money)) if bank_due > 0 else 'No bank amount',
+              (('✓ Bank paid ' ~ cur ~ (bp.amount|money)) if bp and bp.status == 'paid' else '✗ Bank transfer failed'),
+              ('Paid ' ~ bp.paid_on ~ ((' · ' ~ bp.reference) if bp.reference else '')) if bp else '',
+              'Remove the bank payment record?', disabled=bank_due <= 0, bad=bp and bp.status != 'paid') }}
+  {% endif %}
+  {% if att_checked %}<span class="small muted">checked by {{ att_checked.done_by }}, {{ att_checked.done_at[:10] }}</span>{% endif %}
+  {% if waiting %}<a class="badge warn" href="{{ url_for('changes_view', month=month, eid=emp.id, pending=1) }}"
+     title="Punch fixes / day statuses by a non-admin: they count already, an admin must approve them">{{ waiting|length }} fix{{ 'es' if waiting|length != 1 }} waiting for approval</a>{% endif %}
+</div>
 {% set panel_month = month %}{% set panel_from = none %}{% set panel_to = none %}{% set panel_open = false %}
 {% include "_shift_panel.html" %}
 {% include "_wo_panel.html" %}
@@ -105,7 +137,7 @@
       {% else %}{% for t in d.punches %}{{ t.strftime('%H:%M') }}{{ ', ' if not loop.last }}{% endfor %}{% endif %}
       {% if d.get('gate_personal_min') %}<br><span style="color:var(--bad)">gate pass −{{ fmt_min(d.gate_personal_min) }}</span>{% endif %}
       {% if d.get('gate_official_min') %}<br><span style="color:var(--ok)">official +{{ fmt_min(d.gate_official_min) }}</span>{% endif %}</td>
-    <td class="small">{% if d.roster and d.roster.off is not none %}<span class="badge" title="Set on the Roster or with ✎">{{ 'weekly off (set)' if d.roster.off else 'working day (set)' }}</span> {% endif %}{{ d.holiday or '' }} {% if d.presence_day %}<span class="badge ok" title="Presence day: a punch is enough for a full day">presence day</span> {% endif %}{{ d.leave_type or '' }} {% for f in d.flags %}<span class="badge warn">{{ f }}</span> {% endfor %}</td>
+    <td class="small">{% if d.roster and d.roster.off is not none %}<span class="badge" title="Set on the Roster or with ✎">{{ 'weekly off (set)' if d.roster.off else 'working day (set)' }}</span> {% endif %}{{ d.holiday or '' }} {% if d.date in waiting_days %}<a class="badge warn" href="{{ url_for('changes_view', month=month, eid=emp.id, pending=1) }}" title="A fix on this day waits for an admin's approval (it counts already)">waiting for approval</a> {% endif %}{% if d.presence_day %}<span class="badge ok" title="Presence day: a punch is enough for a full day">presence day</span> {% endif %}{{ d.leave_type or '' }} {% for f in d.flags %}<span class="badge warn">{{ f }}</span> {% endfor %}</td>
     <td style="white-space:nowrap" class="noprint">
       {% if not locked and can_edit %}
         {% if d.suggest %}{% set orphan = (d.sessions|selectattr('orphan')|first) %}

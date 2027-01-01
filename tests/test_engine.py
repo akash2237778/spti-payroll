@@ -931,3 +931,105 @@ def test_settings_rejects_bad_numbers(tmp_path, monkeypatch):
     st = dbm.get_settings(dbm.connect())
     assert st["esi_rate"] == "0.75" and st["pf_rate"] == "12.5" and st["fixed_month_days"] == "30" and st["min_wage_monthly"] == ""
     assert "savebar" in c.get("/settings").get_data(as_text=True)
+
+
+def _client(tmp_path, monkeypatch, name):
+    from payroll import db as dbm
+    monkeypatch.setattr(dbm, "DB_PATH", str(tmp_path / name))
+    from payroll.app import create_app
+    app = create_app(start_sync=False)
+    app.config["TESTING"] = True
+    c = app.test_client()
+    with c.session_transaction() as s:
+        s["csrf"] = "t"
+    c.post("/setup", data={"username": "admin", "password": "secret123", "csrf": "t"})
+    c.post("/login", data={"username": "admin", "password": "secret123", "csrf": "t"})
+    with c.session_transaction() as s:
+        s["csrf"] = "t"
+    return c, dbm
+
+
+def _login(c, user, pw):
+    c.get("/logout")
+    with c.session_transaction() as s:
+        s["csrf"] = "t"
+    c.post("/login", data={"username": user, "password": pw, "csrf": "t"})
+    with c.session_transaction() as s:
+        s["csrf"] = "t"
+
+
+def test_non_admin_fix_needs_approval(tmp_path, monkeypatch):
+    c, dbm = _client(tmp_path, monkeypatch, "a.db")
+    c.post("/settings", data={"csrf": "t", "action": "add_user", "username": "hr1", "password": "hrpass1", "role": "hr"})
+    with dbm.tx() as conn:
+        gen = conn.execute("SELECT id FROM shifts WHERE name='General'").fetchone()[0]
+        conn.execute("INSERT INTO employees(id, device_user_id, name, shift_id, weekly_off) VALUES (7, '7', 'Ravi', ?, '6')", (gen,))
+        conn.execute("INSERT INTO punches(device_user_id, ts) VALUES ('7', '2026-11-12 09:00:00')")
+
+    def day():
+        conn = dbm.connect()
+        emps = [dict(r) for r in conn.execute("SELECT * FROM employees")]
+        return engine.employee_days(conn, emps, dt.date(2026, 11, 12), dt.date(2026, 11, 12), dbm.get_settings(conn),
+                                    today=dt.date(2026, 12, 1))[7]["days"][0]
+
+    assert day()["status"] == "MP"
+    _login(c, "hr1", "hrpass1")
+    c.post("/attendance/day/7/2026-11-12", data={"csrf": "t", "action": "add_punch", "ts": "2026-11-12T17:30", "role": "out", "reason": "forgot"})
+    assert day()["status"] == "P"                                      # counts at once
+    c.post("/attendance/day/7/2026-11-13", data={"csrf": "t", "action": "override", "status": "P", "reason": "on duty"})
+    page = c.get("/attendance/employee/7?month=2026-11").get_data(as_text=True)
+    assert "2 fixes waiting for approval" in page
+    _login(c, "admin", "secret123")
+    page = c.get("/changes?month=2026-11&pending=1").get_data(as_text=True)
+    assert "waiting for approval" in page and "Approve all 2" in page and 'class="nav-count"' in page
+    r = c.post("/payroll?month=2026-11", data={"csrf": "t", "action": "finalize"}, follow_redirects=True)
+    assert "still wait for an admin" in r.get_data(as_text=True)
+    with dbm.tx() as conn:
+        assert conn.execute("SELECT status FROM payroll_runs WHERE month='2026-11'").fetchone() is None
+        pid = conn.execute("SELECT id FROM punches WHERE source='manual'").fetchone()[0]
+    c.post("/changes/approve", data={"csrf": "t", "kind": "punch_added", "id": pid})
+    assert "Approve all 1" in c.get("/changes?month=2026-11").get_data(as_text=True)
+    c.post("/changes/approve", data={"csrf": "t", "all": "1", "month": "2026-11"})
+    assert 'class="nav-count"' not in c.get("/changes?month=2026-11").get_data(as_text=True)
+    r = c.post("/payroll?month=2026-11", data={"csrf": "t", "action": "finalize"}, follow_redirects=True)
+    assert "finalized and locked" in r.get_data(as_text=True)
+    # an admin's own fix needs no approval
+    with dbm.tx() as conn:
+        conn.execute("UPDATE payroll_runs SET status='draft'")
+    c.post("/attendance/day/7/2026-11-14", data={"csrf": "t", "action": "override", "status": "A"})
+    with dbm.tx() as conn:
+        assert conn.execute("SELECT approved_by FROM day_overrides WHERE work_date='2026-11-14'").fetchone()[0] == "admin"
+
+
+def test_month_checks_attendance_cash_bank(tmp_path, monkeypatch):
+    c, dbm = _client(tmp_path, monkeypatch, "m.db")
+    with dbm.tx() as conn:
+        gen = conn.execute("SELECT id FROM shifts WHERE name='General'").fetchone()[0]
+        conn.execute("""INSERT INTO employees(id, device_user_id, name, shift_id, weekly_off, salary_type, salary_rate, pay_mode, bank_value)
+                        VALUES (7, '7', 'Ravi', ?, '6', 'monthly', 30000, 'fixed', 2000)""", (gen,))
+        for d in range(2, 7):
+            conn.execute("INSERT INTO punches(device_user_id, ts) VALUES ('7', ?)", (f"2026-11-{d:02d} 09:00:00",))
+            conn.execute("INSERT INTO punches(device_user_id, ts) VALUES ('7', ?)", (f"2026-11-{d:02d} 17:30:00",))
+
+    def post(what, action="set"):
+        return c.post("/employees/7/month_check", data={"csrf": "t", "month": "2026-11", "what": what, "action": action},
+                      follow_redirects=True).get_data(as_text=True)
+
+    page = c.get("/attendance/employee/7?month=2026-11").get_data(as_text=True)
+    assert "Mark attendance checked" in page and "Mark cash paid" in page and "Mark bank paid" in page
+    assert "attendance checked" in post("attendance")
+    post("bank"); post("cash")
+    with dbm.tx() as conn:
+        assert conn.execute("SELECT done_by FROM month_checks WHERE employee_id=7 AND month='2026-11'").fetchone()[0] == "admin"
+        assert conn.execute("SELECT amount FROM bank_payments").fetchone()[0] == 2000
+        assert conn.execute("SELECT paid_amount FROM cash_payments").fetchone()[0] > 0
+    page = c.get("/attendance/employee/7?month=2026-11").get_data(as_text=True)
+    assert "✓ Attendance checked" in page and "✓ Cash paid" in page and "✓ Bank paid" in page
+    reg = c.get("/payroll?month=2026-11").get_data(as_text=True)
+    assert 'class="all-done"' in reg and "Attendance checked <b>1/1</b>" in reg
+    post("cash", "clear")
+    reg = c.get("/payroll?month=2026-11").get_data(as_text=True)
+    assert 'class="all-done"' not in reg and "Cash paid <b>0/1</b>" in reg
+    post("attendance", "clear")
+    with dbm.tx() as conn:
+        assert not conn.execute("SELECT 1 FROM month_checks").fetchone()

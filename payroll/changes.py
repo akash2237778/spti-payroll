@@ -33,12 +33,15 @@ def collect(conn, start, end, emp_id=None):
     s, e = start.isoformat(), end.isoformat()
     out = []
 
-    def add(kind, emp, work_date, machine, changed, reason, by, at, undo, ref=None):
+    def add(kind, emp, work_date, machine, changed, reason, by, at, undo, ref=None, row=None):
         if emp_id and (not emp or emp["id"] != emp_id):
             return
+        # punch fixes and forced statuses made by a non-admin wait for an admin (they count in the calculation meanwhile)
+        pending = bool(row is not None and by and row["approved_by"] is None)
         out.append({"kind": kind, "label": KINDS[kind], "emp": emp, "date": work_date, "machine": machine,
                     "changed": changed, "reason": reason or "", "by": by or "", "at": (at or "")[:16],
-                    "undo": undo, "ref": ref})
+                    "undo": undo, "ref": ref, "pending": pending,
+                    "approved_by": row["approved_by"] if row is not None else None})
 
     # punches: anything a person added or re-classified (margins so night/early punches are not missed)
     lo = (dt.datetime.combine(start, dt.time()) - dt.timedelta(days=1)).strftime(TS)
@@ -57,20 +60,20 @@ def collect(conn, start, end, emp_id=None):
         if p["source"] == "manual":
             role = (p["role"] or "auto").upper()
             add("punch_added", emp, wd, "no punch", f"+{role} {when}", reason, p["changed_by"], p["changed_at"],
-                {"kind": "punch_added", "id": p["id"]}, p["id"])
+                {"kind": "punch_added", "id": p["id"]}, p["id"], p)
         elif p["role"] == "ignore" or p["deleted"]:
             add("punch_ignored", emp, wd, f"punch {when}", "ignored", reason, p["changed_by"], p["changed_at"],
-                {"kind": "punch_role", "id": p["id"]}, p["id"])
+                {"kind": "punch_role", "id": p["id"]}, p["id"], p)
         elif p["role"] in ("in", "out"):
             add("punch_marked", emp, wd, f"punch {when} (auto)", f"{p['role'].upper()} {when}", reason, p["changed_by"],
-                p["changed_at"], {"kind": "punch_role", "id": p["id"]}, p["id"])
+                p["changed_at"], {"kind": "punch_role", "id": p["id"]}, p["id"], p)
 
     for o in conn.execute("SELECT * FROM day_overrides WHERE work_date BETWEEN ? AND ?", (s, e)):
         changed = f"status {o['status']}" if o["status"] else ""
         if o["in_time"]:
             changed = (changed + " " if changed else "") + f"times {o['in_time']}-{o['out_time']}"
         add("status", emps.get(o["employee_id"]), dt.date.fromisoformat(o["work_date"]), "from punches", changed,
-            o["reason"], o["created_by"], o["created_at"], {"kind": "status", "id": o["id"]})
+            o["reason"], o["created_by"], o["created_at"], {"kind": "status", "id": o["id"]}, o["id"], o)
 
     for lv in conn.execute("SELECT * FROM leaves WHERE leave_date BETWEEN ? AND ?", (s, e)):
         changed = f"{lv['leave_type']} {'paid' if lv['paid'] else 'unpaid'}{' ½ day' if lv['half_day'] else ''}"
@@ -113,6 +116,30 @@ def collect(conn, start, end, emp_id=None):
 
     out.sort(key=lambda c: (c["at"] or "", c["date"].isoformat()), reverse=True)
     return out
+
+
+def pending_count(conn):
+    """Punch fixes / forced statuses (any month) still waiting for an admin's approval."""
+    n = conn.execute("""SELECT COUNT(*) FROM punches WHERE changed_by IS NOT NULL AND approved_by IS NULL
+                        AND (source = 'manual' OR role IS NOT NULL)""").fetchone()[0]
+    return n + conn.execute("SELECT COUNT(*) FROM day_overrides WHERE created_by IS NOT NULL AND approved_by IS NULL").fetchone()[0]
+
+
+def pending_months(conn):
+    """{'YYYY-MM': count} of waiting changes (by punch time / work date), oldest month first."""
+    m = defaultdict(int)
+    for r in conn.execute("""SELECT substr(ts, 1, 7) AS mo, COUNT(*) AS n FROM punches WHERE changed_by IS NOT NULL
+                             AND approved_by IS NULL AND (source = 'manual' OR role IS NOT NULL) GROUP BY mo"""):
+        m[r["mo"]] += r["n"]
+    for r in conn.execute("""SELECT substr(work_date, 1, 7) AS mo, COUNT(*) AS n FROM day_overrides
+                             WHERE created_by IS NOT NULL AND approved_by IS NULL GROUP BY mo"""):
+        m[r["mo"]] += r["n"]
+    return dict(sorted(m.items()))
+
+
+def pending_in(conn, start, end, emp_id=None):
+    """The waiting changes whose work day falls between start and end."""
+    return [c for c in collect(conn, start, end, emp_id) if c["pending"]]
 
 
 def edited_days(changes):

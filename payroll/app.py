@@ -119,7 +119,18 @@ def inject():
             "cur": g.get("settings", {}).get("currency", "₹"),
             "can_pay": can_pay(), "can_edit": can_edit(), "is_admin": is_admin(), "ROLES": ROLES,
             "emp_sort": emp_sort() if g.get("user") else "id", "url_with": url_with,
-            "printed_at": dt.datetime.now().strftime("%d %b %Y %H:%M"), "today_iso": dt.date.today().isoformat()}
+            "printed_at": dt.datetime.now().strftime("%d %b %Y %H:%M"), "today_iso": dt.date.today().isoformat(),
+            "pending_approvals": _pending_approvals()}
+
+
+def _pending_approvals():
+    """Punch fixes / forced statuses waiting for an admin, {'YYYY-MM': n} (shown to admins on the Changes menu item)."""
+    if not (g.get("user") and g.get("conn") and is_admin()):
+        return {}
+    try:
+        return chg.pending_months(g.conn)
+    except Exception:
+        return {}
 
 
 # ------------------------------------------------------------------ employee sort order (ID or name)
@@ -1325,7 +1336,10 @@ def att_employee(eid):
         attach_bank_paid([row], month)
     shift_graces = sorted({engine.ot_grace(dict(sh)) for sh in g.conn.execute("SELECT * FROM shifts").fetchall()
                            if any((d["shift"].get("id") == sh["id"]) for d in row["days"])}) or [engine.ot_grace(dict(row["shift"]))]
+    waiting = chg.pending_in(g.conn, m_start, m_end, eid)
     return render_template("employee_month.html", wo_hist=wo_history(eid, month), wo_profile=wo_text(emp["weekly_off"]),
+                           att_checked=month_checks_map(month).get(eid, {}).get("attendance"),
+                           waiting=waiting, waiting_days={c["date"] for c in waiting},
                            ot_grace_set=ot_grace_month(eid, month), shift_graces=shift_graces, adv=adv,PAY_MODES=payroll.PAY_MODES, row=row, emp=emp, month=month, prev=prev, nxt=nxt, locked=locked, others=others,
                            edited=edited_set(m_start, m_end, eid),
                            history=shift_history(eid, month), shifts=g.conn.execute("SELECT * FROM shifts").fetchall(),
@@ -1342,6 +1356,14 @@ def _punch_work_date(emp, ts):
     return engine.work_date_of(ts, shift).isoformat()
 
 
+def approval_stamp():
+    """(approved_by, approved_at) for a punch fix / forced status: an admin's own change is approved at once,
+    anyone else's waits for an admin (the change counts in the calculation meanwhile)."""
+    if is_admin():
+        return g.user["username"], dt.datetime.now().strftime(TS_FMT)
+    return None, None
+
+
 def add_manual_punch(emp, ts, role, reason):
     """Insert (or re-role) a punch. Pairing is recomputed from the whole stream on every read,
     so all following days re-pair automatically."""
@@ -1349,19 +1371,23 @@ def add_manual_punch(emp, ts, role, reason):
     s = ts.strftime(TS_FMT)
     note = f"by {g.user['username']}: {reason}"
     now = dt.datetime.now().strftime(TS_FMT)
-    cur = g.conn.execute("""INSERT OR IGNORE INTO punches(device_user_id, ts, source, note, role, changed_by, changed_at)
-                            VALUES (?,?, 'manual', ?, ?, ?, ?)""", (emp["device_user_id"], s, note, role, g.user["username"], now))
+    ab, at = approval_stamp()
+    cur = g.conn.execute("""INSERT OR IGNORE INTO punches(device_user_id, ts, source, note, role, changed_by, changed_at, approved_by, approved_at)
+                            VALUES (?,?, 'manual', ?, ?, ?, ?, ?, ?)""", (emp["device_user_id"], s, note, role, g.user["username"], now, ab, at))
     if not cur.rowcount:
-        g.conn.execute("UPDATE punches SET role=?, deleted=0, changed_by=?, changed_at=?, note=CASE WHEN source='device' THEN ? ELSE note END "
-                       "WHERE device_user_id=? AND ts=?", (role, g.user["username"], now, note, emp["device_user_id"], s))
+        g.conn.execute("UPDATE punches SET role=?, deleted=0, changed_by=?, changed_at=?, approved_by=?, approved_at=?, "
+                       "note=CASE WHEN source='device' THEN ? ELSE note END "
+                       "WHERE device_user_id=? AND ts=?", (role, g.user["username"], now, ab, at, note, emp["device_user_id"], s))
     audit("punch_add", {"emp": emp["id"], "ts": s, "role": role, "reason": reason})
 
 
 def set_punch_role(emp, punch_id, role, reason=None):
     p = g.conn.execute("SELECT * FROM punches WHERE id=? AND device_user_id=?", (punch_id, emp["device_user_id"])).fetchone() or abort(404)
     ensure_unlocked(_punch_work_date(emp, dt.datetime.strptime(p["ts"], TS_FMT)))
-    g.conn.execute("UPDATE punches SET role=?, changed_by=?, changed_at=? WHERE id=?",
-                   (role or None, g.user["username"] if role else None, dt.datetime.now().strftime(TS_FMT) if role else None, punch_id))
+    ab, at = approval_stamp() if role else (None, None)
+    g.conn.execute("UPDATE punches SET role=?, changed_by=?, changed_at=?, approved_by=?, approved_at=? WHERE id=?",
+                   (role or None, g.user["username"] if role else None, dt.datetime.now().strftime(TS_FMT) if role else None,
+                    ab, at, punch_id))
     if reason is not None and p["source"] == "device":
         g.conn.execute("UPDATE punches SET note=? WHERE id=?", (f"by {g.user['username']}: {reason}" if role else "", punch_id))
     audit("punch_role", {"emp": emp["id"], "ts": p["ts"], "role": role or "auto"})
@@ -1554,9 +1580,10 @@ def att_day(eid, date):
             if not status:
                 g.conn.execute("DELETE FROM day_overrides WHERE employee_id=? AND work_date=?", (eid, date))
             else:
-                g.conn.execute("""INSERT OR REPLACE INTO day_overrides(employee_id, work_date, status, in_time, out_time, reason, created_by, created_at)
-                                  VALUES (?,?,?,NULL,NULL,?,?,?)""", (eid, date, status, f.get("reason", ""), g.user["username"],
-                                                                     dt.datetime.now().strftime(TS_FMT)))
+                g.conn.execute("""INSERT OR REPLACE INTO day_overrides(employee_id, work_date, status, in_time, out_time, reason, created_by, created_at,
+                                                                   approved_by, approved_at)
+                                  VALUES (?,?,?,NULL,NULL,?,?,?,?,?)""", (eid, date, status, f.get("reason", ""), g.user["username"],
+                                                                     dt.datetime.now().strftime(TS_FMT), *approval_stamp()))
             audit("day_override", {"emp": eid, "date": date, "status": status, "reason": f.get("reason")})
         elif act == "clear_override":
             g.conn.execute("DELETE FROM day_overrides WHERE employee_id=? AND work_date=?", (eid, date))
@@ -1581,9 +1608,10 @@ def att_day(eid, date):
             if status != (f.get("orig_status") or None):
                 ensure_unlocked(date)
                 if status:
-                    g.conn.execute("""INSERT OR REPLACE INTO day_overrides(employee_id, work_date, status, in_time, out_time, reason, created_by, created_at)
-                                      VALUES (?,?,?,NULL,NULL,?,?,?)""", (eid, date, status, f.get("reason", ""), g.user["username"],
-                                                                         dt.datetime.now().strftime(TS_FMT)))
+                    g.conn.execute("""INSERT OR REPLACE INTO day_overrides(employee_id, work_date, status, in_time, out_time, reason, created_by, created_at,
+                                                                       approved_by, approved_at)
+                                      VALUES (?,?,?,NULL,NULL,?,?,?,?,?)""", (eid, date, status, f.get("reason", ""), g.user["username"],
+                                                                         dt.datetime.now().strftime(TS_FMT), *approval_stamp()))
                 else:
                     g.conn.execute("DELETE FROM day_overrides WHERE employee_id=? AND work_date=?", (eid, date))
                 audit("day_override", {"emp": eid, "date": date, "status": status, "reason": f.get("reason"), "via": "quick"})
@@ -1874,10 +1902,12 @@ def changes_view():
     start, end = engine.month_range(month)
     emp_id = request.args.get("eid", type=int)
     kind, by = request.args.get("kind", ""), request.args.get("by", "")
+    only_pending = request.args.get("pending") == "1"
     allc = chg.collect(g.conn, start, end, emp_id)
+    n_pending = sum(1 for c in allc if c["pending"])
     counts = {k: sum(1 for c in allc if c["kind"] == k) for k in chg.KINDS}
     users = sorted({c["by"] for c in allc if c["by"]})
-    items = [c for c in allc if (not kind or c["kind"] == kind) and (not by or c["by"] == by)]
+    items = [c for c in allc if (not kind or c["kind"] == kind) and (not by or c["by"] == by) and (not only_pending or c["pending"])]
     cmp = chg.compare(g.conn, items, start, end, g.settings)
     # group by employee-day so the machine vs current view is shown once per day
     groups = {}
@@ -1886,7 +1916,7 @@ def changes_view():
         grp = groups.setdefault(key, {"emp": c["emp"], "date": c["date"], "items": [], "cmp": cmp.get(key)})
         grp["items"].append(c)
     for key, val in cmp.items():  # days changed only indirectly (shift roster)
-        if key not in groups and kind in ("", "roster") and not by:
+        if key not in groups and kind in ("", "roster") and not by and not only_pending:
             emp = next((c["emp"] for c in items if c["emp"] and c["emp"]["id"] == key[0]), None)
             if emp:
                 groups[key] = {"emp": emp, "date": key[1], "items": [], "cmp": val}
@@ -1895,7 +1925,31 @@ def changes_view():
     prev, nxt = month_nav(month)
     locked = payroll.run_status(g.conn, month) == "final"
     return render_template("changes.html", groups=order, counts=counts, total=len(allc), month=month, prev=prev, nxt=nxt,
-                           emps=emps, users=users, kind=kind, by=by, emp_id=emp_id, KINDS=chg.KINDS, locked=locked)
+                           emps=emps, users=users, kind=kind, by=by, emp_id=emp_id, KINDS=chg.KINDS, locked=locked,
+                           only_pending=only_pending, n_pending=n_pending)
+
+
+@app.route("/changes/approve", methods=["POST"])
+def changes_approve():
+    """Admin approves punch fixes / forced statuses made by others (one, or every waiting one of the month)."""
+    require_admin()
+    f = request.form
+    stamp = (g.user["username"], dt.datetime.now().strftime(TS_FMT))
+    if f.get("all"):
+        month = f["month"]
+        items = chg.pending_in(g.conn, *engine.month_range(month), f.get("eid", type=int))
+    else:
+        items = [{"undo": {"kind": f["kind"], "id": int(f["id"])}}]
+    n = 0
+    for c in items:
+        kind, rid = c["undo"]["kind"], c["undo"]["id"]
+        table = {"punch_added": "punches", "punch_role": "punches", "status": "day_overrides"}.get(kind) or abort(400)
+        n += g.conn.execute(f"UPDATE {table} SET approved_by=?, approved_at=? WHERE id=? AND approved_by IS NULL",
+                            (*stamp, rid)).rowcount
+    audit("changes_approve", {"n": n, "items": [[c["undo"]["kind"], c["undo"]["id"]] for c in items]})
+    flash(f"Approved {n} change(s)", "ok")
+    back = f.get("back", "")
+    return redirect(back if back.startswith("/") and not back.startswith("//") else url_for("changes_view"))
 
 
 @app.route("/changes/undo", methods=["POST"])
@@ -1920,7 +1974,8 @@ def changes_undo():
             abort(400, "Only manually added punches can be removed; machine punches can only be ignored")
         g.conn.execute("DELETE FROM punches WHERE id = ?", (rid,))
     elif kind == "punch_role":
-        g.conn.execute("UPDATE punches SET role=NULL, deleted=0, changed_by=NULL, changed_at=NULL WHERE id = ?", (rid,))
+        g.conn.execute("UPDATE punches SET role=NULL, deleted=0, changed_by=NULL, changed_at=NULL, approved_by=NULL, approved_at=NULL "
+                       "WHERE id = ?", (rid,))
     else:
         g.conn.execute(f"DELETE FROM {table} WHERE id = ?", (rid,))
     audit("change_undo", {"kind": kind, "id": rid, "date": date, "row": {k: row[k] for k in row.keys() if k != "note"}})
@@ -1947,6 +2002,11 @@ def payroll_view():
         require_pay()
         act = request.form.get("action")
         try:
+            if act == "finalize":
+                waiting = chg.pending_in(g.conn, *engine.month_range(month))
+                if waiting:
+                    raise ValueError(f"{len(waiting)} attendance fix(es) in {month} still wait for an admin's approval - "
+                                     "approve or reject them on the Changes page before finalizing.")
             if act in ("save", "finalize"):
                 _, n = payroll.save_run(g.conn, month, g.user["username"], finalize=(act == "finalize"))
                 flash(f"Payroll {month} {'finalized and locked' if act == 'finalize' else 'saved as draft'} ({n} employees)", "ok")
@@ -1966,8 +2026,19 @@ def payroll_view():
     totals["bank"] = sum(r["pay"].get("bank", r["pay"]["net"]) for r in rows)
     totals["cash"] = sum(r["pay"].get("cash", 0) for r in rows)
     unpriced = [r for r in rows if not r["pay"]["rate"]]
+    checks = month_checks_map(month)
+    for r in rows:
+        r["att_checked"] = checks.get(r["emp"]["id"], {}).get("attendance")
+        bank_due, cash_due = r["pay"].get("bank", r["pay"]["net"]) > 0, r["pay"].get("cash", 0) > 0
+        r["bank_done"] = bool(r["bank_paid"] and r["bank_paid"]["status"] == "paid")
+        r["all_done"] = bool(r["att_checked"] and (r["bank_done"] or not bank_due) and (r["cash_paid"] or not cash_due))
+    progress = {"att": sum(1 for r in rows if r["att_checked"]),
+                "bank": sum(1 for r in rows if r["bank_done"]), "bank_due": sum(1 for r in rows if r["pay"].get("bank", r["pay"]["net"]) > 0),
+                "cash": sum(1 for r in rows if r["cash_paid"]), "cash_due": sum(1 for r in rows if r["pay"].get("cash", 0) > 0),
+                "done": sum(1 for r in rows if r["all_done"]), "waiting": len(chg.pending_in(g.conn, *engine.month_range(month)))}
     prev, nxt = month_nav(month)
-    return render_template("payroll.html", rows=rows, run=run, month=month, totals=totals, prev=prev, nxt=nxt, unpriced=unpriced)
+    return render_template("payroll.html", rows=rows, run=run, month=month, totals=totals, prev=prev, nxt=nxt, unpriced=unpriced,
+                           progress=progress)
 
 
 @app.route("/payslip/<int:eid>")
@@ -2305,6 +2376,71 @@ def bank_paid(eid):
         save_bank_paid(eid, month, amount, f.get("paid_on") or dt.date.today().isoformat(), f.get("reference", ""), status,
                        f.get("note", ""))
         flash(f"Bank payment of {amount:g} to {emp['name']} for {month} marked {BANK_STATUS[status].lower()}", "ok")
+    except ValueError as e:
+        flash(f"Not saved: {e}", "error")
+    return redirect(back)
+
+
+def month_checks_map(month):
+    """{employee_id: {kind: row}} of the month's one-click marks (attendance checked)."""
+    res = defaultdict(dict)
+    for r in g.conn.execute("SELECT * FROM month_checks WHERE month = ?", (month,)):
+        res[r["employee_id"]][r["kind"]] = dict(r)
+    return res
+
+
+@app.route("/employees/<int:eid>/month_check", methods=["POST"])
+def month_check(eid):
+    """One-click marks for an employee's month: attendance checked, cash paid, bank amount paid. action=clear undoes.
+    Cash / bank record the calculated amount with today's date (the Cash and Bank sheets take other amounts)."""
+    emp = g.conn.execute("SELECT * FROM employees WHERE id = ?", (eid,)).fetchone() or abort(404)
+    f = request.form
+    month, what, clear = f["month"], f.get("what"), f.get("action") == "clear"
+    dt.datetime.strptime(month, "%Y-%m")
+    back = f.get("back", "")
+    back = back if back.startswith("/") and not back.startswith("//") else url_for("att_employee", eid=eid, month=month)
+    now = dt.datetime.now().strftime(TS_FMT)
+    if what == "attendance":
+        require_edit()
+        if clear:
+            g.conn.execute("DELETE FROM month_checks WHERE employee_id=? AND month=? AND kind='attendance'", (eid, month))
+            flash(f"{emp['name']} {month}: attendance no longer marked checked", "ok")
+        else:
+            g.conn.execute("""INSERT OR REPLACE INTO month_checks(employee_id, month, kind, done_by, done_at)
+                              VALUES (?,?,'attendance',?,?)""", (eid, month, g.user["username"], now))
+            flash(f"{emp['name']} {month}: attendance checked", "ok")
+        audit("month_check", {"emp": eid, "month": month, "what": what, "clear": clear})
+        return redirect(back)
+    require_pay()
+    if what not in ("cash", "bank"):
+        abort(400)
+    rows = [r for r in payroll_rows(month)[1] if r["emp"]["id"] == eid]
+    pay = rows[0]["pay"] if rows else {"net": 0}
+    try:
+        if what == "cash":
+            if clear:
+                old = g.conn.execute("SELECT * FROM cash_payments WHERE employee_id=? AND month=?", (eid, month)).fetchone()
+                if old and old["carried_month"]:
+                    raise ValueError(f"the difference was already carried to {old['carried_month']}; undo that first")
+                g.conn.execute("DELETE FROM cash_payments WHERE employee_id=? AND month=?", (eid, month))
+                flash(f"{emp['name']} {month}: cash no longer marked paid", "ok")
+            else:
+                amount = round(pay.get("cash", 0), 2)
+                if amount <= 0:
+                    raise ValueError("no cash is due this month")
+                save_cash_paid(eid, month, f"{amount:.2f}", "marked paid")
+                flash(f"{emp['name']} {month}: cash {amount:,.2f} marked paid", "ok")
+        else:
+            if clear:
+                g.conn.execute("DELETE FROM bank_payments WHERE employee_id=? AND month=?", (eid, month))
+                flash(f"{emp['name']} {month}: bank amount no longer marked paid", "ok")
+            else:
+                amount = round(pay.get("bank", pay["net"]), 2)
+                if amount <= 0:
+                    raise ValueError("no bank amount is due this month")
+                save_bank_paid(eid, month, amount, dt.date.today().isoformat())
+                flash(f"{emp['name']} {month}: bank amount {amount:,.2f} marked paid", "ok")
+        audit("month_check", {"emp": eid, "month": month, "what": what, "clear": clear})
     except ValueError as e:
         flash(f"Not saved: {e}", "error")
     return redirect(back)

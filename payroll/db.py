@@ -152,6 +152,10 @@ CREATE TABLE IF NOT EXISTS leaves (
 CREATE TABLE IF NOT EXISTS holidays (
     id INTEGER PRIMARY KEY, hdate TEXT UNIQUE NOT NULL, name TEXT NOT NULL, paid INTEGER DEFAULT 1);
 
+CREATE TABLE IF NOT EXISTS month_checks (   -- one-click marks per employee and month: attendance checked (cash / bank use their own tables)
+    employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE, month TEXT NOT NULL, kind TEXT NOT NULL,
+    done_by TEXT, done_at TEXT, PRIMARY KEY (employee_id, month, kind));
+
 CREATE TABLE IF NOT EXISTS presence_days (   -- coming in is enough: any punch (in or out) = full working day
     pdate TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', created_by TEXT, created_at TEXT);
 
@@ -249,7 +253,10 @@ def init_db():
                                 ("employees", "multi_punch", "INTEGER DEFAULT 0"),
                                 ("shifts", "ot_grace_min", "INTEGER DEFAULT 5"),
                                 # own working hours a day (NULL = the shift's standard hours)
-                                ("employees", "work_min", "INTEGER")):
+                                ("employees", "work_min", "INTEGER"),
+                                # punch fixes / forced statuses by a non-admin wait for an admin's approval (NULL = waiting)
+                                ("punches", "approved_by", "TEXT"), ("punches", "approved_at", "TEXT"),
+                                ("day_overrides", "approved_by", "TEXT"), ("day_overrides", "approved_at", "TEXT")):
             if col not in {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
         c.execute("DELETE FROM settings WHERE key = 'late_penalty_mode'")  # replaced by day-by-day choice
@@ -300,6 +307,11 @@ def init_db():
                                 full_day_min = CASE WHEN full_day_min = 480 THEN 360 ELSE full_day_min END
                          WHERE name = 'Night' AND start_time = '21:00' AND end_time = '09:00'""")
             c.execute("INSERT INTO settings(key, value) VALUES ('migrated_night_0530', '1')")
+        if not c.execute("SELECT 1 FROM settings WHERE key = 'migrated_approvals'").fetchone():
+            # Owner, 2027-01-01: fixes by non-admins need an admin's approval. Everything done before counts as approved.
+            c.execute("UPDATE punches SET approved_by='(before approvals)', approved_at=changed_at WHERE changed_by IS NOT NULL")
+            c.execute("UPDATE day_overrides SET approved_by='(before approvals)', approved_at=created_at")
+            c.execute("INSERT INTO settings(key, value) VALUES ('migrated_approvals', '1')")
         if not c.execute("SELECT 1 FROM devices").fetchone():
             c.execute("INSERT INTO devices(name, ip, port) VALUES ('Main Gate', '192.168.2.56', 4370)")
 

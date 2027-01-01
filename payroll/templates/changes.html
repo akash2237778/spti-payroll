@@ -8,6 +8,22 @@
 forced day statuses, leaves, late penalties, shift changes and holidays. For each affected day you see what the <b>machine alone</b> gives
 and what is <b>used now</b>. <b>Undo</b> removes a change so the machine's data applies again.</p>
 
+{% if n_pending %}
+<div class="flash warn approvals-bar">
+  <b>{{ n_pending }} fix{{ 'es' if n_pending != 1 }} waiting for an admin's approval</b> in {{ month|mon }}
+  (punches added / marked and day statuses forced by someone who is not an admin). They already count in attendance and pay;
+  the month can't be finalized until each one is approved or undone.
+  {% if only_pending %}<a href="{{ url_for('changes_view', month=month, eid=emp_id) }}">Show all changes</a>
+  {% else %}<a href="{{ url_for('changes_view', month=month, eid=emp_id, pending=1) }}">Show only these</a>{% endif %}
+  {% if is_admin %}<form method="post" action="{{ url_for('changes_approve') }}" class="inline">{{ csrf_field() }}
+    <input type="hidden" name="all" value="1"><input type="hidden" name="month" value="{{ month }}">{% if emp_id %}<input type="hidden" name="eid" value="{{ emp_id }}">{% endif %}
+    <input type="hidden" name="back" value="{{ request.full_path }}">
+    <button class="small" data-confirm="Approve all {{ n_pending }} waiting fix(es){{ ' of this employee' if emp_id }} in {{ month }}?">Approve all {{ n_pending }}</button></form>{% endif %}
+</div>
+{% endif %}
+{% set other_wait = pending_approvals.items()|rejectattr(0, 'equalto', month)|list %}
+{% if other_wait %}<p class="small noprint">Waiting for approval in other months:
+  {% for mo, n in other_wait %}<a href="{{ url_for('changes_view', month=mo, pending=1) }}">{{ mo|mon }} ({{ n }})</a>{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
 <form class="toolbar noprint" method="get">
   <input type="hidden" name="month" value="{{ month }}">
   <select name="eid" onchange="this.form.submit()"><option value="">All employees</option>
@@ -16,6 +32,7 @@ and what is <b>used now</b>. <b>Undo</b> removes a change so the machine's data 
     {% for k, label in KINDS.items() %}<option value="{{ k }}" {{ 'selected' if k == kind }}>{{ label }} ({{ counts[k] }})</option>{% endfor %}</select>
   <select name="by" onchange="this.form.submit()"><option value="">Changed by anyone</option>
     {% for u in users %}<option {{ 'selected' if u == by }}>{{ u }}</option>{% endfor %}</select>
+  <label class="chk"><input type="checkbox" name="pending" value="1" {{ 'checked' if only_pending }} onchange="this.form.submit()"> <span>Only waiting for approval</span></label>
 </form>
 
 <div class="stats">
@@ -36,15 +53,20 @@ and what is <b>used now</b>. <b>Undo</b> removes a change so the machine's data 
       <td rowspan="{{ n }}" class="small">{% if gr.cmp %}<span class="{{ 'chg' if gr.cmp.differs }}">{{ gr.cmp.now }}</span>{% endif %}</td>
       {% endif %}
       {% if c %}
-      <td><span class="badge kind-{{ c.kind }}">{{ c.label }}</span></td>
+      <td><span class="badge kind-{{ c.kind }}">{{ c.label }}</span>{% if c.pending %} <span class="badge warn" title="Made by {{ c.by }}, not an admin: counts already, needs an admin's approval">waiting for approval</span>{% elif c.approved_by and c.approved_by != c.by and c.approved_by != '(before approvals)' %} <span class="badge ok" title="Approved by {{ c.approved_by }}">approved</span>{% endif %}</td>
       <td class="small">{% if c.machine %}<s class="muted">{{ c.machine }}</s> → {% endif %}<b>{{ c.changed }}</b></td>
       <td class="small">{{ c.reason }}</td><td class="small">{{ c.by }}</td><td class="small muted">{{ c.at }}</td>
       <td style="white-space:nowrap">
         {% if gr.emp and c.kind not in ('roster', 'month_total') %}<a class="small" href="{{ url_for('att_day', eid=gr.emp.id, date=gr.date.isoformat(), back=request.full_path) }}">day</a>{% endif %}
-        {% if can_edit and not locked %}
-        <form method="post" action="{{ url_for('changes_undo') }}" class="inline" onsubmit="return confirm('Undo this change?')">{{ csrf_field() }}
+        {% if is_admin and c.pending %}
+        <form method="post" action="{{ url_for('changes_approve') }}" class="inline">{{ csrf_field() }}
           <input type="hidden" name="kind" value="{{ c.undo.kind }}"><input type="hidden" name="id" value="{{ c.undo.id }}">
-          <input type="hidden" name="back" value="{{ request.full_path }}"><button class="light small">Undo</button></form>
+          <input type="hidden" name="back" value="{{ request.full_path }}"><button class="small">Approve</button></form>
+        {% endif %}
+        {% if can_edit and not locked %}
+        <form method="post" action="{{ url_for('changes_undo') }}" class="inline" onsubmit="return confirm('{{ 'Reject (undo)' if c.pending else 'Undo' }} this change?')">{{ csrf_field() }}
+          <input type="hidden" name="kind" value="{{ c.undo.kind }}"><input type="hidden" name="id" value="{{ c.undo.id }}">
+          <input type="hidden" name="back" value="{{ request.full_path }}"><button class="light small">{{ 'Reject' if c.pending and is_admin else 'Undo' }}</button></form>
         {% endif %}</td>
       {% else %}
       <td colspan="6" class="small muted">differs because of a shift change (see the "Shift changed" entry)</td>
@@ -55,6 +77,7 @@ and what is <b>used now</b>. <b>Undo</b> removes a change so the machine's data 
 </table></div>
 <style>
   .changes tr.grp td { border-top: 2px solid #c8d0d9; }
+  .approvals-bar form { margin-left: 8px; }
   .changes .chg { background: #fff1cc; padding: 1px 4px; border-radius: 4px; }
   .kind-punch_added { background: #d6e9ff; } .kind-punch_ignored { background: #fadbd8; } .kind-punch_marked { background: #e0f2f1; }
   .kind-status { background: #ece2fb; } .kind-leave { background: #d9f2e3; } .kind-penalty { background: #ffe0b2; }
